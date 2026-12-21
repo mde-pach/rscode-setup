@@ -1,0 +1,5 @@
+[env]
+GREETING = "hi"
+
+[tasks.greet]
+run = "echo $GREETING"

@@ -1,0 +1,5 @@
+# Ruff reads this only in projects without their own ruff config (ruff.toml, .ruff.toml, or [tool.ruff] in
+# pyproject.toml): it never merges it with a project's. Ruff's defaults, plus missing annotations, which ty does not
+# report (it has no strict mode: an unannotated parameter is `Unknown`). ANN401 (no `Any`) stays off.
+[lint]
+extend-select = ["ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206"]

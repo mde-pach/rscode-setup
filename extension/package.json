@@ -1,0 +1,309 @@
+{
+  "name": "devkit",
+  "displayName": "devkit",
+  "description": "Personal editor glue: on-demand local code completion, and per-folder enabling of extensions that should only run where a project needs them.",
+  "publisher": "mde-pach",
+  "version": "0.16.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "devkit.complete",
+        "title": "devkit: Complete at cursor"
+      },
+      {
+        "command": "devkit.cancel",
+        "title": "devkit: Cancel completion"
+      },
+      {
+        "command": "devkit.applyFix",
+        "title": "devkit: Apply Proposed Fix"
+      },
+      {
+        "command": "devkit.dismissFix",
+        "title": "devkit: Dismiss Proposed Fix"
+      },
+      {
+        "command": "devkit.showIgnoredFiles",
+        "title": "Show Ignored Files",
+        "category": "devkit",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "devkit.hideIgnoredFiles",
+        "title": "Hide Ignored Files",
+        "category": "devkit",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "devkit.fixTestFailure",
+        "title": "Fix with Local Model",
+        "category": "devkit",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "devkit.models",
+        "title": "Local Models",
+        "category": "devkit"
+      },
+      {
+        "command": "devkit.addModel",
+        "title": "Add a Local Model…",
+        "category": "devkit"
+      },
+      {
+        "command": "devkit.deleteModel",
+        "title": "Delete a Local Model…",
+        "category": "devkit"
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "tab",
+        "command": "devkit.complete",
+        "when": "editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !inlineSuggestionVisible && !suggestWidgetVisible && !inSnippetMode && !hasSnippetCompletions && !editorTabMovesFocus && devkit.canComplete && !devkit.busy && !devkit.fixShown"
+      },
+      {
+        "key": "alt+tab",
+        "command": "devkit.complete",
+        "when": "editorTextFocus && !editorReadonly"
+      },
+      {
+        "key": "escape",
+        "command": "devkit.cancel",
+        "when": "editorTextFocus && devkit.busy"
+      },
+      {
+        "key": "tab",
+        "command": "devkit.applyFix",
+        "when": "editorTextFocus && !editorReadonly && devkit.fixShown && !inlineSuggestionVisible && !suggestWidgetVisible"
+      },
+      {
+        "key": "escape",
+        "command": "devkit.dismissFix",
+        "when": "editorTextFocus && devkit.fixShown"
+      }
+    ],
+    "configuration": {
+      "title": "devkit",
+      "properties": {
+        "devkit.completion.model": {
+          "type": "string",
+          "default": "small",
+          "description": "Local model used by devkit.complete."
+        },
+        "devkit.completion.hint": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a faint ⇥ at the end of a code line when Tab can start a completion."
+        },
+        "devkit.completion.maxLines": {
+          "type": "number",
+          "default": 30,
+          "description": "Maximum number of lines a completion may produce."
+        },
+        "devkit.completion.idleMinutes": {
+          "type": "number",
+          "default": 15,
+          "description": "Stop the local model server after this many minutes without a completion, to free its memory."
+        },
+        "devkit.completion.server": {
+          "type": "string",
+          "default": "",
+          "description": "Path to llama-server. Empty: PATH, then /opt/homebrew/bin, then /usr/local/bin."
+        },
+        "devkit.perFolder": {
+          "type": "object",
+          "default": {
+            "astro-build.astro-vscode": [
+              "**/astro.config.{js,mjs,cjs,ts,mts}"
+            ],
+            "svelte.svelte-vscode": [
+              "**/svelte.config.{js,mjs,cjs,ts}"
+            ],
+            "denoland.vscode-deno": [
+              "deno.json",
+              "deno.jsonc"
+            ],
+            "oxc.oxc-vscode": [
+              "**/.oxlintrc.json",
+              "**/oxlint.config.{js,mjs,ts}",
+              "**/.oxfmtrc.{json,jsonc}"
+            ],
+            "dbaeumer.vscode-eslint": [
+              "**/eslint.config.{js,mjs,cjs,ts,mts,cts}",
+              "**/.eslintrc",
+              "**/.eslintrc.{js,cjs,json,yml,yaml}"
+            ],
+            "hverlin.mise-vscode": [
+              "mise.toml",
+              ".mise.toml",
+              ".tool-versions",
+              ".config/mise/config.toml"
+            ],
+            "ast-grep.ast-grep-vscode": [
+              "**/sgconfig.{yml,yaml}"
+            ],
+            "sbdchd.squawk": [
+              "**/.squawk.toml"
+            ],
+            "ms-python.mypy-type-checker": [
+              "**/mypy.ini",
+              "**/.mypy.ini",
+              "pyproject.toml#tool.mypy",
+              "setup.cfg#[mypy]"
+            ],
+            "detachhead.basedpyright": [
+              "**/pyrightconfig.json",
+              "pyproject.toml#tool.pyright",
+              "pyproject.toml#tool.basedpyright",
+              "**/mypy.ini",
+              "**/.mypy.ini",
+              "pyproject.toml#tool.mypy",
+              "setup.cfg#[mypy]"
+            ],
+            "meta.pyrefly": [
+              "**/pyrefly.toml",
+              "pyproject.toml#tool.pyrefly"
+            ],
+            "ms-python.flake8": [
+              "**/.flake8",
+              "setup.cfg#[flake8]",
+              "tox.ini#[flake8]"
+            ],
+            "ms-python.pylint": [
+              "**/.pylintrc",
+              "**/pylintrc",
+              "pyproject.toml#tool.pylint",
+              "setup.cfg#[pylint."
+            ],
+            "stylelint.vscode-stylelint": [
+              "**/.stylelintrc",
+              "**/.stylelintrc.{json,yml,yaml,js,cjs,mjs}",
+              "**/stylelint.config.{js,mjs,cjs,ts}",
+              "package.json#stylelint"
+            ],
+            "mkhl.mkhl-just": [
+              "**/justfile",
+              "**/Justfile",
+              "**/.justfile"
+            ],
+            "mkhl.direnv": [
+              ".envrc"
+            ],
+            "ms-python.isort": [
+              "**/.isort.cfg",
+              "pyproject.toml#tool.isort",
+              "setup.cfg#[isort]",
+              "tox.ini#[isort]"
+            ]
+          },
+          "description": "Extensions installed disabled, and the signals that enable each one for a folder: a glob, `file#key.path` (a TOML/JSON key in a file at the folder root) or `file#[section]` (an INI section; without the closing `]`, any section starting so)."
+        },
+        "devkit.commandsOnSave": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "language-overridable",
+          "description": "Commands devkit runs on the active editor after each save, in place of editor.codeActionsOnSave (rscode workaround, see src/savefix.js)."
+        },
+        "devkit.perFolderOff": {
+          "type": "object",
+          "default": {
+            "astral-sh.ty": {
+              "when": [
+                "**/mypy.ini",
+                "**/.mypy.ini",
+                "pyproject.toml#tool.mypy",
+                "setup.cfg#[mypy]",
+                "**/pyrightconfig.json",
+                "pyproject.toml#tool.pyright",
+                "pyproject.toml#tool.basedpyright",
+                "**/pyrefly.toml",
+                "pyproject.toml#tool.pyrefly"
+              ],
+              "unless": [
+                "**/ty.toml",
+                "pyproject.toml#tool.ty"
+              ]
+            }
+          },
+          "description": "Our default tools, disabled in a folder that configures an alternative (`when` signals) unless it also configures the default (`unless`)."
+        },
+        "devkit.fix.idleMs": {
+          "type": "number",
+          "default": 1500,
+          "minimum": 0,
+          "description": "While the local model is running, propose a fix for the error under the cursor once the cursor and the checkers have been still this long (ms); Tab applies it. 0 turns it off; the lightbulb's ✦ Fix stays."
+        },
+        "devkit.fix.model": {
+          "type": "string",
+          "default": "small",
+          "description": "Local model that fixes errors."
+        },
+        "devkit.fixTest.model": {
+          "type": "string",
+          "default": "instruct",
+          "description": "What fixes failing tests: a local model that can call tools, or claude."
+        },
+        "devkit.models": {
+          "type": "object",
+          "default": {},
+          "description": "Local models added from the status bar's card: Hugging Face repository, name and what each can do."
+        },
+        "devkit.fixTest.minutes": {
+          "type": "number",
+          "default": 2,
+          "description": "How long the local model may look for a failing test's fix."
+        }
+      }
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "devkit.showIgnoredFiles",
+          "when": "view == workbench.explorer.fileView && config.explorer.excludeGitIgnore",
+          "group": "navigation@5"
+        },
+        {
+          "command": "devkit.hideIgnoredFiles",
+          "when": "view == workbench.explorer.fileView && !config.explorer.excludeGitIgnore",
+          "group": "navigation@5"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "devkit.showIgnoredFiles",
+          "when": "config.explorer.excludeGitIgnore"
+        },
+        {
+          "command": "devkit.hideIgnoredFiles",
+          "when": "!config.explorer.excludeGitIgnore"
+        },
+        {
+          "command": "devkit.fixTestFailure",
+          "when": "false"
+        }
+      ],
+      "testing/message/context": [
+        {
+          "command": "devkit.fixTestFailure",
+          "group": "inline@3"
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
+    "formatly": "0.14.0"
+  }
+}

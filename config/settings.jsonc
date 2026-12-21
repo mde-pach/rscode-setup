@@ -1,0 +1,116 @@
+// User-level settings: written into the user settings.json by `rscode-setup apply`.
+// A project's own .vscode/settings.json still overrides any of these.
+// Rule: when the project configures a tool, that tool runs; otherwise the most modern one does.
+{
+  // ── Editing ─────────────────────────────────────────────────────────────
+  "editor.formatOnSave": true,
+  "files.insertFinalNewline": true,
+  "files.trimFinalNewlines": true,
+  "files.trimTrailingWhitespace": true,
+  "files.watcherExclude": {
+    "**/.venv/**": true,
+    "**/target/**": true,
+    "**/node_modules/**": true,
+    "**/.mypy_cache/**": true,
+    "**/.ruff_cache/**": true,
+    "**/.pytest_cache/**": true
+  },
+  // Lock files folded under their manifest in the explorer. Added to rscode's default patterns (object settings merge
+  // per key): those already nest package.json's npm/yarn/pnpm/bun locks and a .ts file's generated .js/.d.ts.
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.patterns": {
+    "Cargo.toml": "Cargo.lock",
+    "pyproject.toml": "uv.lock, poetry.lock, pdm.lock, pylock.toml, pylock.*.toml, pixi.lock",
+    "Pipfile": "Pipfile.lock",
+    "pixi.toml": "pixi.lock",
+    "deno.json": "deno.lock",
+    "deno.jsonc": "deno.lock",
+    "mise.toml": "mise.lock",
+    "go.mod": "go.sum",
+    "flake.nix": "flake.lock",
+    "Gemfile": "Gemfile.lock"
+  },
+
+  // What the project's .gitignore lists (build folders, node_modules, .venv) is hidden, and only that; the eye button of
+  // the Explorer's title shows it (devkit). The folder's .env files are ignored too, but edited by hand: always shown.
+  "explorer.excludeGitIgnore": true,
+  "files.exclude": { "!.env": true, "!.env.*": true, "!.envrc": true },
+
+  // ── Privacy ─────────────────────────────────────────────────────────────
+  "redhat.telemetry.enabled": false,
+
+  // ── Python: ruff (lint + format) and ty (types) ─────────────────────────
+  // Without Pylance (never on Open VSX), "Default" starts Jedi next to ty: two language servers.
+  "python.languageServer": "None",
+  // The Python extension's own interpreter selection: it picks the project's poetry, pipenv and pixi environments
+  // automatically, where the newer Python Environments extension only picks a .venv. Explicit, so Microsoft's
+  // gradual switch of the default can't change it.
+  "python.useEnvironmentsExtension": false,
+  "python.testing.pytestEnabled": true,
+  // A project configured for mypy, pyright or pyrefly gets that checker instead of ty (devkit, per folder). These
+  // apply only where the project has no config of that tool: basedpyright then gives language features without type
+  // errors (mypy projects), and pyrefly stays quiet.
+  "basedpyright.analysis.typeCheckingMode": "off",
+  "python.pyrefly.typeCheckingMode": "off",
+  // Missing-annotation rules for projects without ruff config: ruff's user-level ruff.toml, written by apply.
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    // Ruff's fixes and import sorting on save: run by devkit, because rscode's own codeActionsOnSave fails for Ruff
+    // (docs/rscode-issues.md #6, extension/src/savefix.js).
+    "editor.codeActionsOnSave": {},
+    "devkit.commandsOnSave": ["ruff.executeAutofix", "devkit.sortImports"]
+  },
+
+  // ── Rust: rust-analyzer, clippy on save ─────────────────────────────────
+  "rust-analyzer.check.command": "clippy",
+  // Its own build dir (target/rust-analyzer): its checks no longer hold cargo's build lock, so `cargo build`/`cargo test`
+  // in a terminal don't wait on them, nor rebuild after them.
+  "rust-analyzer.cargo.targetDir": true,
+  // Tests in the Test Explorer (off by default in rust-analyzer).
+  "rust-analyzer.testExplorer": true,
+  // No clippy::pedantic: a command-line lint flag overrides a project's own [lints.clippy] allows (measured), so it
+  // can't be a default that only applies when the project configures nothing.
+  "[rust]": { "editor.defaultFormatter": "rust-lang.rust-analyzer" },
+
+  // ── JS / TS: tsrs (rscode's default), Biome unless the project uses another tool ──
+  // Prettier, ESLint, oxc and Deno are enabled by devkit only in folders that configure them.
+  // Biome's fixes and import sorting on save: devkit runs the Biome CLI (rscode's codeActionsOnSave fails for Biome too,
+  // docs/rscode-issues.md #6).
+  "biome.requireConfiguration": false,
+  "[javascript]": { "editor.defaultFormatter": "biomejs.biome", "devkit.commandsOnSave": ["devkit.biomeCheck"] },
+  "[javascriptreact]": { "editor.defaultFormatter": "biomejs.biome", "devkit.commandsOnSave": ["devkit.biomeCheck"] },
+  "[typescript]": { "editor.defaultFormatter": "biomejs.biome", "devkit.commandsOnSave": ["devkit.biomeCheck"] },
+  "[typescriptreact]": { "editor.defaultFormatter": "biomejs.biome", "devkit.commandsOnSave": ["devkit.biomeCheck"] },
+  "[json]": { "editor.defaultFormatter": "biomejs.biome", "devkit.commandsOnSave": ["devkit.biomeCheck"] },
+  "[jsonc]": { "editor.defaultFormatter": "biomejs.biome", "devkit.commandsOnSave": ["devkit.biomeCheck"] },
+  "[css]": { "editor.defaultFormatter": "biomejs.biome", "devkit.commandsOnSave": ["devkit.biomeCheck"] },
+  "js/ts.updateImportsOnFileMove.enabled": "always",
+
+  // ── Other file types ────────────────────────────────────────────────────
+  // Without a path, tombi asks the Python extension for a virtualenv in EVERY folder (Rust ones included), which
+  // starts Python tooling and pytest discovery there. Homebrew's tombi is the version the extension bundles.
+  // Never trust a project's mise config on the user's behalf: only folders the user already allowed (mise trust).
+  "mise.automaticallyTrustMiseConfigFiles": false,
+  "tombi.path": "/opt/homebrew/bin/tombi",
+  "[toml]": { "editor.defaultFormatter": "tombi-toml.tombi" },
+  "[yaml]": { "editor.defaultFormatter": "redhat.vscode-yaml" },
+  "[markdown]": { "editor.defaultFormatter": "rvben.rumdl", "files.trimTrailingWhitespace": false },
+  "[shellscript]": { "editor.defaultFormatter": "mkhl.shfmt" },
+  // squawk (Postgres migration linter, enabled where a folder has .squawk.toml) registers .sql files as its own
+  // "postgres" language, which would hide them from sqruff; it serves "sql" too, so .sql stays "sql" and both run.
+  "files.associations": { "*.sql": "sql" },
+  "[sql]": { "editor.defaultFormatter": "quary.sqruff" },
+  // Databases: SQLTools (PostgreSQL, MySQL, SQLite). Its server runs on rscode's own Bun: the SQLite driver refuses to
+  // run unless a runtime is set here, and `true` looks for Node by opening a terminal.
+  "sqltools.useNodeRuntime": "/Applications/RSCode.app/Contents/Resources/bun",
+  "sqltools.disableReleaseNotifications": true,
+  // Its Cmd+E chords would take Cmd+E (find with selection) in every file. Queries run from the lens above them.
+  "sqltools.disableChordKeybindings": true,
+  // sqruff formats SQL.
+  "sqltools.formatLanguages": [],
+  // Dockerfiles: dockerfmt (Homebrew) through a generic "CLI as formatter" extension. docker.docker's own formatter
+  // only strips leading spaces (the extension hard-codes its options). Lint: hadolint, reading the project's
+  // .hadolint.yaml.
+  "customLocalFormatters.formatters": [{ "command": "dockerfmt", "languages": ["dockerfile"] }],
+  "[dockerfile]": { "editor.defaultFormatter": "jkillian.custom-local-formatters" },
+}

@@ -1,0 +1,38 @@
+[project]
+name = "rscode-setup"
+version = "0.1.0"
+description = "Reproducible rscode user setup: pinned extensions, user settings, local completion model."
+requires-python = ">=3.14"
+dependencies = []
+
+[project.scripts]
+rscode-setup = "rscode_setup.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.14", "ty>=0.0.1"]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["tests/fixtures"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = ["D", "CPY001", "TC001", "TC002", "TC003", "COM812", "S603", "S607", "T201", "PLR2004", "S101", "ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["INP001", "PLR0913"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["fixtures"]
+tmp_path_retention_policy = "failed"
+markers = [
+  "editor: launches rscode with the pinned extensions (slow, needs network on first run)",
+]
+
+[tool.ty.src]
+exclude = ["tests/fixtures"]
