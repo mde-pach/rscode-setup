@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from rscode_setup import extensions, model
+from rscode_setup import extensions, github, model
 from rscode_setup.profile import Profile, load_jsonc, merge_settings, read_disabled, write_disabled
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,6 +62,10 @@ def install_extensions(profile: Profile, *, force_devkit: bool) -> list[str]:
         if have.get(ext.lower()) != version:
             extensions.install(profile, f"{ext}@{version}")
             changes.append(f"extension {ext} {have.get(ext.lower(), '-')} -> {version}")
+    for ext in extensions.RENAMED:
+        if ext in have:
+            extensions.uninstall(profile, ext)
+            changes.append(f"extension {ext} removed")
     for ext, folder in extensions.OWN.items():
         vsix, version = extensions.pack_devkit(ROOT / folder, ROOT / "dist")
         if have.get(ext) != version or force_devkit:
@@ -70,19 +74,22 @@ def install_extensions(profile: Profile, *, force_devkit: bool) -> list[str]:
     return changes
 
 
-def apply(
-    profile: Profile, *, brew: bool, models: bool, config_home: Path | None = None, force_devkit: bool = False
+def apply(  # noqa: PLR0913 -- one switch per step
+    profile: Profile,
+    *,
+    brew: bool,
+    models: bool,
+    sign_in: bool = False,
+    config_home: Path | None = None,
+    force_devkit: bool = False,
 ) -> list[str]:
     """Returns one line per change made."""
     changes: list[str] = []
     if brew:
         subprocess.run(["brew", "bundle", "--file", str(ROOT / "Brewfile")], check=True)
-    if rscode_running(profile):
-        msg = "quit rscode first: the disabled-extensions record is rewritten by the running app"
-        raise SystemExit(msg)
+    if sign_in:  # first: the only step that needs the user, the rest can run unattended
+        changes += github.sign_in()
     _, pins_folder, settings, removed = load_config()
-    changes += install_extensions(profile, force_devkit=force_devkit)
-
     # Per-folder extensions start disabled; `disabled` ones stay so. ms-python.python's extension pack brings
     # ms-python.vscode-python-envs back on install: we use the Python extension's own environment selection, and with
     # it enabled, tools (mypy, flake8, pylint) call its partial API and fail to start.
@@ -90,6 +97,10 @@ def apply(
     disabled = read_disabled(profile.state_db)
     off = [*pins_folder, *always_off]
     wanted = disabled + [e for e in off if e not in disabled]
+    if wanted != disabled and rscode_running(profile):
+        msg = "quit rscode first: the running app would overwrite the list of disabled extensions"
+        raise SystemExit(msg)
+    changes += install_extensions(profile, force_devkit=force_devkit)
     if wanted != disabled:
         write_disabled(profile.state_db, wanted)
         changes.append(f"disabled: {', '.join(e for e in wanted if e not in disabled)}")
@@ -118,6 +129,7 @@ def main() -> None:
     cmd.add_argument("--extensions-dir", type=Path)
     cmd.add_argument("--config-home", type=Path, help="user-level tool config (default: $XDG_CONFIG_HOME or ~/.config)")
     cmd.add_argument("--no-brew", action="store_true", help="skip `brew bundle`")
+    cmd.add_argument("--no-github", action="store_true", help="skip the GitHub sign-in")
     cmd.add_argument("--no-models", action="store_true", help="skip downloading the completion models")
     cmd.add_argument("--force-devkit", action="store_true", help="reinstall devkit even at the same version")
     args = parser.parse_args()
@@ -126,6 +138,7 @@ def main() -> None:
         profile,
         brew=not args.no_brew,
         models=not args.no_models,
+        sign_in=not args.no_github,
         config_home=args.config_home,
         force_devkit=args.force_devkit,
     )

@@ -1,4 +1,4 @@
-// What devkit's "Fix with Local Model" needs from the test runs: which tests failed, and with which profile.
+// What the test runs say: which tests failed and with which profile (devkit's "Fix with Local Model").
 const failures = new Map(); // test id -> { item, own }: its last failure, and the profile that ran it
 
 /** Follows the runs of a controller: `profiles` are ./testingfix.js's, whose `run` starts one. */

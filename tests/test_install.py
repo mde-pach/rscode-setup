@@ -70,6 +70,9 @@ def test_user_level_tool_config_is_written() -> None:
 def test_brewfile_tools_are_installed() -> None:
     """Extensions call these binaries (shfmt, sqruff, biome…): a missing one fails silently, e.g. no formatting."""
     out = subprocess.run(
-        ["brew", "bundle", "check", "--file", str(REPO / "Brewfile")], check=False, capture_output=True, text=True
+        ["brew", "bundle", "check", "--no-upgrade", "--file", str(REPO / "Brewfile")],
+        check=False,
+        capture_output=True,
+        text=True,
     )
     assert out.returncode == 0, out.stdout + out.stderr

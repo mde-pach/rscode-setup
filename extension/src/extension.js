@@ -10,6 +10,7 @@ const pyenvs = require('./pyenvs');
 const coverage = require('./coverage');
 const formatters = require('./formatters');
 const debugfix = require('./debugfix');
+const remotes = require('./remotes');
 
 exports.activate = async ctx => {
   const channel = vscode.window.createOutputChannel('devkit');
@@ -22,6 +23,7 @@ exports.activate = async ctx => {
   clippyfix.register(ctx, log);
   explorer.register(ctx);
   debugfix.register(ctx);
+  remotes.register(ctx, log);
   // The exports say whether this window is about to reload for the folder's tools: tests wait on it.
   let state = { reload: false };
   try {

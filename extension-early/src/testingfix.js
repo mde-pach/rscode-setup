@@ -10,6 +10,7 @@ const net = require('net');
 const path = require('path');
 const { Duplex } = require('stream');
 const observer = require('./observer');
+const lazytests = require('./lazytests');
 
 const POLL_MS = 20;
 
@@ -36,6 +37,16 @@ class PipeReader extends Duplex {
   }
 
   _write(chunk, encoding, done) { done(new Error('this end of the pipe only reads')); }
+
+  // The Python extension's own 'close' listener disposes its message reader, which would only then, from a listener
+  // added later, say the pipe closed: said to a disposed reader, nobody hears it, and each run waits 5 s for it
+  // (RESULT_PIPE_DRAIN_TIMEOUT_MS) before ending. The newest listener first lets the reader say it, then be disposed.
+  emit(event, ...args) {
+    if (event !== 'close') return super.emit(event, ...args);
+    const listeners = this.rawListeners('close').reverse();
+    for (const listener of listeners) listener.apply(this, args);
+    return listeners.length > 0;
+  }
 
   _destroy(err, done) { clearTimeout(this.timer); done(err); }
 
@@ -106,6 +117,7 @@ function tags(vscode, log) {
           return profile;
         };
         observer.observe(controller, siblings, vscode);
+        lazytests.add(controller);
         return controller;
       };
     } catch (err) {

@@ -56,8 +56,19 @@ def test_a_project_tool_config_gets_that_tool(checked: Run, tool: str) -> None:
     assert diagnostic in _found(checked), sorted(_found(checked))
 
 
-def test_ty_is_off_where_the_project_chose_mypy(checked: Run) -> None:
-    assert "astral-sh.ty" not in checked.result["extensions"]
+def test_ty_reports_no_errors_where_the_project_chose_mypy(checked: Run) -> None:
+    """It stays for completion and hover, which mypy doesn't have; no second language server is started for them."""
+    assert "astral-sh.ty" in checked.result["extensions"]
+    assert "detachhead.basedpyright" not in checked.result["extensions"]
+    assert "ty" not in {source for source, _ in _found(checked)}
+
+
+def test_a_tool_the_project_dropped_is_switched_off_again(live: Callable, workspace: Make) -> None:
+    root = workspace("py-mypy")
+    assert live(root, (MYPY,), ("a.py",)).result["active"][MYPY]
+    text = (root / "pyproject.toml").read_text()
+    (root / "pyproject.toml").write_text(text[: text.index("[tool.mypy]")])
+    assert MYPY not in live(root, (), ("a.py",)).result["extensions"]
 
 
 # ── Type checkers, one per project ──────────────────────────────────────────

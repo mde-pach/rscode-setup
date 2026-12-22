@@ -282,6 +282,121 @@ module.exports = {
     return { ready, shown, first };
   },
 
+  /** The format and lint switches of `file`'s language: a linter off hides its problems, format off leaves the file as
+   *  saved; both are written to the project's .vscode/settings.json, and the status bar says what's off. */
+  async toggles({ file, linter, source }) {
+    const early = vscode.extensions.getExtension('a-devkit.early').exports.toggles;
+    const set = (what, on) => vscode.commands.executeCommand('a-devkit.early.setToggle', what, on);
+    const editor = await open(file);
+    const { document } = editor;
+    const fromLinter = () => vscode.languages.getDiagnostics(document.uri).filter(d => d.source === source);
+    const settingsFile = path.join(root(), '.vscode', 'settings.json');
+    const saved = () => { try { return JSON.parse(fs.readFileSync(settingsFile, 'utf8')); } catch { return null; } };
+    await until(() => fromLinter().length && early.state()?.tools.includes(linter), 30000, 50);
+    const before = early.state();
+
+    await set(linter, false);
+    const hidden = await until(() => !fromLinter().length, 5000, 20);
+    await until(() => early.state()?.off.includes(linter) && early.state().shown, 5000, 20);
+    const lintOff = { state: early.state(), saved: saved() };
+
+    await set('format', false);
+    await until(() => !early.state()?.format, 5000, 20);
+    await editor.edit(e => e.insert(new vscode.Position(document.lineCount, 0), '\n'));
+    let changedAfter = false;
+    const watch = vscode.workspace.onDidChangeTextDocument(e => { if (e.document === document && e.contentChanges.length) changedAfter = true; });
+    await document.save();
+    // devkit's save-time fixers start right after a save: with format off, nothing may change in that time.
+    await sleep(1500);
+    watch.dispose();
+    const formatOff = { text: document.getText(), changedAfter: Boolean(changedAfter), saved: saved() };
+
+    for (const tool of early.state().tools) await set(tool, false);
+    const allOff = await until(() => early.state()?.indicator === '$(circle-slash) all off' && early.state(), 5000, 20);
+
+    for (const tool of early.state().tools) await set(tool, true);
+    await set('format', true);
+    const back = await until(() => fromLinter().length, 10000, 50);
+    await until(() => early.state()?.format && !early.state().shown, 5000, 20);
+    await editor.edit(e => e.insert(new vscode.Position(document.lineCount, 0), '\n'));
+    const formatted = on(vscode.workspace.onDidChangeTextDocument, () => document.getText() === 'x = 1\n' && !document.isDirty, 15000);
+    await document.save();
+    await formatted;
+    const formatOn = { text: document.getText(), saved: saved() };
+    const after = early.state();
+    await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(g => g.tabs));
+    return { before: { tools: before.tools, off: before.off, format: before.format, shown: before.shown }, hidden: Boolean(hidden), lintOff, formatOff, allOff, back: Boolean(back), formatOn, after };
+  },
+
+  /** Status bar items corrected by the early extension: Claude Code's stays hidden; actionlint, started with `file` in
+   *  front, hides its item there, and shows it on the workflow file `workflow` (written once it has started). */
+  async statusItems({ file, workflow, markdown }) {
+    const load = id => require('module')._load('vscode', { filename: path.join(vscode.extensions.getExtension(id).extensionPath, 'package.json') }, false);
+    const claudeItem = load('anthropic.claude-code').window.createStatusBarItem(vscode.StatusBarAlignment.Right);
+    claudeItem.text = 'probe';
+    claudeItem.show();
+    const claudeShown = Boolean(claudeItem._visible);
+    claudeItem.dispose();
+
+    const extension = vscode.extensions.getExtension('jimeh.actionlint');
+    if (extension.isActive) throw new Error('actionlint started before the scenario: it must start with the Python file in front');
+    const { window } = load('jimeh.actionlint');
+    const create = window.createStatusBarItem;
+    const items = [];
+    window.createStatusBarItem = (...args) => { const item = create.apply(window, args); items.push(item); return item; };
+    await open(file);
+    await extension.activate();
+    window.createStatusBarItem = create;
+    const onFile = await until(() => items.length && !items[0]._visible, 5000, 20);
+    fs.mkdirSync(path.dirname(path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, workflow)), { recursive: true });
+    fs.writeFileSync(path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, workflow), 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n');
+    await open(workflow);
+    const onWorkflow = await until(() => items[0]?._visible, 5000, 20);
+
+    // rumdl: started by a Markdown file, its item then shows on that file only.
+    const rumdl = vscode.extensions.getExtension('rvben.rumdl');
+    if (rumdl.isActive) throw new Error('rumdl started before the scenario');
+    const md = load('rvben.rumdl').window;
+    const mdCreate = md.createStatusBarItem;
+    const mdItems = [];
+    md.createStatusBarItem = (...args) => { const item = mdCreate.apply(md, args); mdItems.push(item); return item; };
+    await open(markdown);
+    await rumdl.activate();
+    md.createStatusBarItem = mdCreate;
+    const rumdlItem = () => mdItems.find(i => /rumdl/.test(i.text));
+    const rumdlOnMarkdown = await until(() => rumdlItem()?._visible, 15000, 20);
+    await open(file);
+    const rumdlOffElsewhere = await until(() => rumdlItem() && !rumdlItem()._visible, 5000, 20);
+    await open(markdown);
+    const rumdlBack = await until(() => rumdlItem()?._visible, 5000, 20);
+    return { claudeShown, items: items.length, hiddenOnFile: Boolean(onFile), shownOnWorkflow: Boolean(onWorkflow),
+      rumdl: [Boolean(rumdlOnMarkdown), Boolean(rumdlOffElsewhere), Boolean(rumdlBack)] };
+  },
+
+  /** This window's usage counts what it starts and its terminals, not other programs. `hold` holds `mb` MB, and prints a
+   *  line once it does. */
+  async resources({ hold, mb }) {
+    const usage = vscode.extensions.getExtension('a-devkit.early').exports.resources;
+    const { spawn, execFileSync } = require('child_process');
+    // The second sample from now: the first may have started before the change.
+    const next = async () => { const first = usage.last()?.sample ?? 0; await until(() => usage.last()?.sample > first + 1, 10000, 20); return usage.last(); };
+    const child = spawn(hold[0], [...hold.slice(1), String(mb)]); // as a language server would be
+    await new Promise(resolve => child.stdout.once('data', resolve));
+    const terminal = vscode.window.createTerminal({ name: 'hold', shellPath: hold[0], shellArgs: [...hold.slice(1), String(mb)] });
+    const terminalPid = await terminal.processId;
+    // Started here but detached: its parent is the system, like any program outside rscode.
+    const quote = a => `'${a}'`;
+    const outside = Number(execFileSync('/bin/sh', ['-c', `${[...hold, mb].map(quote).join(' ')} > /dev/null 2>&1 < /dev/null & echo $!`], { encoding: 'utf8' }));
+    const sample = await next();
+    const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const counted = { child: sample.pids.includes(child.pid), terminal: sample.pids.includes(terminalPid), outside: sample.pids.includes(outside) };
+    const running = { child: alive(child.pid), terminal: alive(terminalPid), outside: alive(outside) };
+    process.kill(outside);
+    child.kill();
+    terminal.dispose();
+    return { counted, running, text: sample.text, extensionHost: sample.pids.includes(process.pid) };
+  },
+
   /** Every user-level key: registered (has a default), and its effective value comes from the user layer. */
   async settings({ keys, languageKeys }) {
     // Extensions register their configuration while the window starts.
@@ -656,6 +771,206 @@ module.exports = {
 
   /** The sign-in of the extension `id`, through our stand-in for VS Code's: what it asks, and whether it then has a session.
    *  `answer` is the user's; the GitHub CLI is the test's own (`gh`), so no account is involved. */
+  /** The "Run | Debug" links above the tests of a file, and what running the one on `line` changes in them. */
+  // The links above a file's tests, then running one through its link, and the names the early extension underlines.
+  /** What the editor gives on a fixture's name in a test's parameters: its definition (cmd+click) and its hover. */
+  async fixtureNavigation({ file, names }) {
+    const { document } = await open(file);
+    const text = c => (typeof c === 'string' ? c : c.value);
+    const out = {};
+    for (const name of names) {
+      const line = document.getText().split('\n').findIndex(t => /def test_/.test(t) && t.includes(name));
+      const at = new vscode.Position(line, document.lineAt(line).text.indexOf(`${name}:`) + 1);
+      const definitions = await until(async () => {
+        const found = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', document.uri, at);
+        return found?.length && found;
+      }, names.indexOf(name) ? 3000 : 30000, 200) || [];
+      const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', document.uri, at);
+      out[name] = {
+        definitions: definitions.map(d => {
+          const uri = d.uri ?? d.targetUri;
+          return `${vscode.workspace.asRelativePath(uri)}:${(d.range ?? d.targetSelectionRange ?? d.targetRange).start.line}`;
+        }),
+        hover: hovers.flatMap(h => h.contents.map(text)).join('\n---\n'),
+      };
+    }
+    return out;
+  },
+
+  /** devkit points remotes at their GitHub repository's current name; `bin` holds a stand-in `gh`. */
+  async renamedRemotes({ bin }) {
+    if (!bin) { // the window's own check, done before the repository exists
+      await vscode.extensions.getExtension('mde-pach.devkit').activate();
+      return { changed: await vscode.commands.executeCommand('devkit._updateRenamedRemotes') };
+    }
+    process.env.PATH = `${bin}:${process.env.PATH}`;
+    const shown = [];
+    const { window } = require('module')._load('vscode', { filename: path.join(vscode.extensions.getExtension('mde-pach.devkit').extensionPath, 'package.json') }, false);
+    const show = window.showInformationMessage;
+    window.showInformationMessage = (message, ...rest) => { shown.push(message); return show.call(window, message, ...rest); };
+    try {
+      const changed = await vscode.commands.executeCommand('devkit._updateRenamedRemotes');
+      const again = await vscode.commands.executeCommand('devkit._updateRenamedRemotes');
+      return { changed, again, shown };
+    } finally {
+      window.showInformationMessage = show;
+    }
+  },
+
+  /** Unsaved edits move the links and the underline with the tests: after each edit, where they are against the text. */
+  async lensesFollowEdits({ file, label }) {
+    const editor = await open(file);
+    const { document } = editor;
+    const early = vscode.extensions.getExtension('a-devkit.early').exports;
+    const provided = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', document.uri))
+      .filter(l => l.command?.command === 'vscode.runTestsById' && l.command.title.includes('Run'));
+    const lenses = await until(async () => { const l = await provided(); return l.length && l; }, 30000, 50);
+    const defLine = () => document.getText().split('\n').findIndex(t => t.includes(`def ${label}(`));
+    const run = lenses.find(l => l.range.start.line === defLine()).command;
+    const known = new Set(vscode.tests.testResults.map(r => r.completedAt));
+    const ran = on(vscode.tests.onDidChangeTestResults, () => vscode.tests.testResults.some(r => r.completedAt && !known.has(r.completedAt)), 60000);
+    // The window gets a file's tests a moment after the extensions: until then there is nothing to run (no run id).
+    await until(async () => await vscode.commands.executeCommand(run.command, ...run.arguments), 20000, 50);
+    const finished = await ran;
+    await until(() => [...early.underlined(document.uri).passed, ...early.underlined(document.uri).failed].some(r => r[0] === defLine()), 10000, 50);
+    // Where each Run link is (the text of its line), and where the test's underline is against its `def` line.
+    const where = async () => {
+      const lines = document.getText().split('\n');
+      const settled = () => provided().then(l => l.every(x => /^\s*(async )?def |^\s*class |^\s*@/.test(lines[x.range.start.line] ?? '')) && l);
+      const links = (await until(settled, 3000, 50)) || (await provided());
+      const marks = [...early.underlined(document.uri).passed, ...early.underlined(document.uri).failed];
+      return {
+        linksOnTests: links.every(l => /^\s*(async )?def |^\s*class |^\s*@/.test(lines[l.range.start.line] ?? '')),
+        links: links.length,
+        labelLink: links.some(l => l.range.start.line === defLine()),
+        underlined: await until(() => [...early.underlined(document.uri).passed, ...early.underlined(document.uri).failed].some(r => r[0] === defLine()), 3000, 50) || false,
+        marks: marks.map(r => r[0]),
+      };
+    };
+    const steps = { before: await where() };
+    await editor.edit(e => e.insert(new vscode.Position(0, 0), '\n'));
+    steps.lineAtTop = await where();
+    await editor.edit(e => e.insert(new vscode.Position(defLine(), 0), '\n\n'));
+    steps.linesAtTest = await where();
+    await editor.edit(e => e.delete(new vscode.Range(0, 0, 1, 0)));
+    steps.lineDeleted = await where();
+    const dirty = document.isDirty;
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(g => g.tabs));
+    return { steps, dirty, finished, defLine: defLine() };
+  },
+
+  async runLenses({ file, label }) {
+    const { document } = await open(file);
+    // The Test Explorer reveals: recorded from the early extension's own `vscode`, then passed on.
+    const { extensionPath } = vscode.extensions.getExtension('a-devkit.early');
+    const { commands } = require('module')._load('vscode', { filename: path.join(extensionPath, 'package.json') }, false);
+    const execute = commands.executeCommand;
+    const revealed = [];
+    commands.executeCommand = (command, ...rest) => { if (command === '_revealTestInExplorer') revealed.push(rest); return execute.call(commands, command, ...rest); };
+    const provided = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', document.uri))
+      .filter(l => ['vscode.runTestsById', 'a-devkit.early.fixWithClaude'].includes(l.command?.command));
+    const lenses = await until(async () => { const l = await provided(); return l.length && l; }, 30000, 50);
+    const titles = lenses.map(l => [l.range.start.line, l.command.title]);
+    const line = document.getText().split('\n').findIndex(t => t.includes(`def ${label}`));
+    const { command, arguments: args } = lenses.find(l => l.range.start.line === line && l.command.title.includes('Run')).command;
+    const known = new Set(vscode.tests.testResults.map(r => r.completedAt));
+    const made = () => vscode.tests.testResults.find(r => r.completedAt && !known.has(r.completedAt));
+    const ran = on(vscode.tests.onDidChangeTestResults, made, 60000);
+    // The window gets a file's tests a moment after the extensions: until then there is nothing to run (no run id).
+    await until(async () => await vscode.commands.executeCommand(command, ...args), 20000, 50);
+    if (!(await ran)) throw new Error('the link ran nothing');
+    const names = { 3: 'passed', 4: 'failed' };
+    const states = leaves(made().results).map(t => `${t.label}: ${names[t.taskStates?.at(-1)?.state] ?? 'unknown'}`);
+    const early = vscode.extensions.getExtension('a-devkit.early').exports;
+    const underlined = await until(() => { const u = early.underlined(document.uri); return u.failed.some(r => r[0] === line) && u; }, 5000, 50);
+    // A failed test gets "Fix with Claude": clicked, Claude Code's panel opens with the failure (nothing is sent).
+    const fixLink = await until(async () => (await provided()).find(l => l.range.start.line === line && /Fix/.test(l.command.title)), 5000, 50);
+    const claude = () => vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t => /claude/i.test(t.input?.viewType));
+    const before = claude().length;
+    const opened = on(vscode.window.tabGroups.onDidChangeTabs, () => claude().length > before, 20000);
+    if (fixLink) await vscode.commands.executeCommand(fixLink.command.command, ...fixLink.command.arguments);
+    const claudeOpened = Boolean(fixLink && (await opened));
+    await vscode.window.tabGroups.close(claude());
+    commands.executeCommand = execute;
+    // The card over the underlined name.
+    const [{ range }] = [{ range: underlined.failed[0] }];
+    const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', document.uri, new vscode.Position(range[0], range[1] + 2));
+    const card = hovers.flatMap(h => h.contents.map(c => (typeof c === 'string' ? c : c.value))).find(t => t.includes(label)) ?? null;
+    return { titles, states, underlined, fix: fixLink?.command.title ?? null, claudeOpened, card, revealed, runId: args[1] };
+  },
+  /** A test's links while it runs: pytest is held in its collection until `signal` exists, so before it reports anything. */
+  async runningLens({ file, label, signal }) {
+    const { document } = await open(file);
+    const early = vscode.extensions.getExtension('a-devkit.early').exports;
+    const line = document.getText().split('\n').findIndex(t => t.includes(`def ${label}`));
+    const titles = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', document.uri))
+      .filter(l => l.range.start.line === line).map(l => l.command?.title);
+    const run = await until(async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', document.uri))
+      .find(l => l.range.start.line === line && l.command?.command === 'vscode.runTestsById' && l.command.title.includes('Run')), 30000, 50);
+    const known = new Set(vscode.tests.testResults.map(r => r.completedAt));
+    const ran = on(vscode.tests.onDidChangeTestResults, () => vscode.tests.testResults.find(r => r.completedAt && !known.has(r.completedAt)), 60000);
+    await until(async () => await vscode.commands.executeCommand(run.command.command, ...run.command.arguments), 20000, 50);
+    const during = await until(async () => { const t = await titles(); return t.some(x => x?.includes('Running')) && t; }, 10000, 50);
+    fs.writeFileSync(signal, '');
+    const released = Date.now();
+    if (!(await ran)) throw new Error('the run never ended');
+    const endedAfter = Date.now() - released;
+    const after = await until(async () => { const t = await titles(); return t.some(x => x?.includes('Run Test')) && t; }, 10000, 50);
+    return { during, after, endedAfter };
+  },
+
+  // What rscode is told of the tests (the observer gets rscode's own view), with one test file open and another not,
+  // before, during and after running them all.
+  async lazyTests({ file }) {
+    const observer = vscode.tests.createTestObserver();
+    const known = new Map();
+    const sub = observer.onDidChangeTest(({ added, updated, removed }) => {
+      for (const t of removed) known.delete(t.id);
+      for (const t of [...added, ...updated]) known.set(t.id, t);
+    });
+    const labels = () => [...known.values()].map(t => t.label).sort();
+    try {
+      await open(file);
+      if (!(await on(observer.onDidChangeTest, () => labels().includes('test_ok') && labels().includes('test_other.py'), 30000))) {
+        throw new Error(`not listed: ${labels()}`);
+      }
+      const before = labels();
+      const result = await completedRun('testing.runAll', 60000);
+      // TestResultState: 3 passed, 4 failed. Each test with the labels of its parents, as the result has them.
+      const names = { 3: 'passed', 4: 'failed' };
+      const paths = (items, above = []) => items.flatMap(i => (i.children.length ? paths(i.children, [...above, i.label])
+        : [[...above, i.label].slice(-2).join(' > ') + ': ' + (names[i.taskStates?.at(-1)?.state] ?? 'unknown')]));
+      const ran = paths(result.results).sort();
+      await on(observer.onDidChangeTest, () => !labels().includes('test_far'), 5000);
+      return { before, ran, after: labels() };
+    } finally {
+      sub.dispose();
+      observer.dispose();
+    }
+  },
+  // Dependi's package index is a server of ours. What it asks for after a dependency file, then a Python file, were opened.
+  async dependencies({ manifest, source }) {
+    const at = file => path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, file);
+    const { window } = require('module')._load('vscode', { filename: path.join(vscode.extensions.getExtension('fill-labs.dependi').extensionPath, 'package.json') }, false);
+    const asked = [];
+    let first;
+    const requested = new Promise(resolve => { first = resolve; });
+    const server = require('http').createServer((req, res) => { asked.push(req.url); res.setHeader('content-type', 'application/json'); res.end('{"releases":{"1.0.0":[{"yanked":false}]}}'); first(); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const undo = await configure({ 'dependi.python.indexServerURL': `http://127.0.0.1:${server.address().port}`, 'dependi.vulnerability.enabled': false });
+    try {
+      await vscode.extensions.getExtension('fill-labs.dependi').activate();
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at(manifest)));
+      await requested;
+      const told = new Promise(resolve => { const sub = window.onDidChangeActiveTextEditor(e => { if (vscode.window.activeTextEditor?.document.fileName.endsWith(source)) { sub.dispose(); resolve(e ?? null); } }); });
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at(source)));
+      return { told: await told, active: window.activeTextEditor ?? null, asked: [...new Set(asked)] };
+    } finally {
+      await undo();
+      server.close();
+    }
+  },
   async githubSignIn({ id, gh, answer }) {
     const extension = vscode.extensions.getExtension(id);
     const { extensionPath } = vscode.extensions.getExtension('vscode.github-authentication');
@@ -674,7 +989,13 @@ module.exports = {
       const first = await ask({ createIfNone: true });
       const again = await ask({ silent: true });
       const wider = await authentication.getSession('github', ['repo', 'admin:org'], { silent: true });
-      return { active: extension.isActive, silent, first, again, wider: Boolean(wider), asked };
+      // Asked for no scope in particular, before and after the missing ones are added.
+      const any = () => authentication.getSession('github', [], { silent: true }).then(s => (s ? s.scopes : null));
+      const anyBefore = await any();
+      // What GitHub Pull Requests asks for: more than the CLI has until `gh auth refresh`.
+      const full = ['read:user', 'user:email', 'repo', 'workflow'];
+      const widened = answer === 'Allow' ? await authentication.getSession('github', full, { createIfNone: true }).then(s => s.scopes, e => e.message) : null;
+      return { active: extension.isActive, silent, first, again, wider: Boolean(wider), anyBefore, anyAfter: await any(), widened, asked };
     } finally {
       window.showInformationMessage = showInformationMessage;
       process.env.PATH = PATH;

@@ -47,9 +47,15 @@
   // gradual switch of the default can't change it.
   "python.useEnvironmentsExtension": false,
   "python.testing.pytestEnabled": true,
-  // A project configured for mypy, pyright or pyrefly gets that checker instead of ty (devkit, per folder). These
-  // apply only where the project has no config of that tool: basedpyright then gives language features without type
-  // errors (mypy projects), and pyrefly stays quiet.
+  // No run icons beside the lines: they can't be clicked where breakpoints can be set (docs/rscode-issues.md #17).
+  // extension-early shows "Run Test | Debug Test" above each test, and its result on its name, instead.
+  "testing.gutterEnabled": false,
+  // The list of tests is read again when a test file is saved, not after each save of any Python file (the default):
+  // pytest imports the whole suite for it (9 s for 4,500 tests).
+  "python.testing.autoTestDiscoverOnSavePattern": "**/{test_*,*_test,conftest}.py",
+  // A project configured for pyright or pyrefly gets that checker instead of ty (devkit, per folder); with mypy, ty stays
+  // for completion and hover, without its errors (extension-early). These apply only where the project has no config of
+  // that tool.
   "basedpyright.analysis.typeCheckingMode": "off",
   "python.pyrefly.typeCheckingMode": "off",
   // Missing-annotation rules for projects without ruff config: ruff's user-level ruff.toml, written by apply.
@@ -104,6 +110,8 @@
   // run unless a runtime is set here, and `true` looks for Node by opening a terminal.
   "sqltools.useNodeRuntime": "/Applications/RSCode.app/Contents/Resources/bun",
   "sqltools.disableReleaseNotifications": true,
+  // No "Connect" in the status bar of every project: the SQLTools view connects.
+  "sqltools.showStatusbar": false,
   // Its Cmd+E chords would take Cmd+E (find with selection) in every file. Queries run from the lens above them.
   "sqltools.disableChordKeybindings": true,
   // sqruff formats SQL.
@@ -113,4 +121,6 @@
   // .hadolint.yaml.
   "customLocalFormatters.formatters": [{ "command": "dockerfmt", "languages": ["dockerfile"] }],
   "[dockerfile]": { "editor.defaultFormatter": "jkillian.custom-local-formatters" },
+  // No "Watch" in the status bar: coverage shows when tests run with coverage.
+  "coverage-gutters.customizable.status-bar-toggler-watchCoverageAndVisibleEditors-enabled": false,
 }

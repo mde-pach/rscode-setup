@@ -1,0 +1,41 @@
+{
+  "name": "early",
+  "displayName": "devkit early",
+  "description": "The part of devkit that corrects other extensions, started before them: the Test Explorer, pytest, ty and Dependi.",
+  "version": "0.14.3",
+  "publisher": "a-devkit",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "*",
+    "onLanguage:python",
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact",
+    "onLanguage:toml",
+    "workspaceContains:.github/workflows",
+    "onLanguage:github-actions-workflow"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "devkit",
+      "properties": {
+        "devkit.lintOff": {
+          "type": "object",
+          "default": {},
+          "scope": "resource",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Linters switched off in this project, per language: `{ \"markdown\": [\"rvben.rumdl\"] }` (extension ids). Their problems aren't shown for files of that language. Set from the `{}` next to the language in the status bar."
+        }
+      }
+    }
+  }
+}

@@ -13,9 +13,11 @@ from rscode_setup.profile import Profile
 # Our own extensions, by the folder of their source.
 OWN = {
     "mde-pach.devkit": "extension",
-    "mde-pach.devkit-testing": "extension-testing",
+    "a-devkit.early": "extension-early",
     "vscode.github-authentication": "extension-github",
 }
+# Former ids of ours, removed where still installed.
+RENAMED = ("mde-pach.devkit-testing",)
 BUN = "/Applications/RSCode.app/Contents/Resources/bun"
 
 
@@ -30,6 +32,10 @@ def installed(profile: Profile) -> dict[str, str]:
 def install(profile: Profile, spec: str) -> None:
     """`spec` is `publisher.name@version` or the path of a .vsix."""
     subprocess.run([*profile.cli(), "--install-extension", spec, "--force"], capture_output=True, text=True, check=True)
+
+
+def uninstall(profile: Profile, ext: str) -> None:
+    subprocess.run([*profile.cli(), "--uninstall-extension", ext], capture_output=True, text=True, check=True)
 
 
 def pack_devkit(source: Path, target: Path) -> tuple[Path, str]:

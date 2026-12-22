@@ -2,7 +2,7 @@
   "name": "github-authentication",
   "displayName": "GitHub sign-in through gh",
   "description": "Stands in for VS Code's GitHub sign-in extension, which rscode leaves out: extensions that need it get the account of the GitHub CLI, once the user allows it.",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "publisher": "vscode",
   "engines": {
     "vscode": "^1.100.0"

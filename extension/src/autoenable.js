@@ -50,19 +50,33 @@ async function any(signals, root) {
   return false;
 }
 
-/** Adds `ids` to the workspace's record `key`, and takes them out of the opposite one. */
-function write(ctx, key, opposite, ids) {
-  const db = path.join(path.dirname(ctx.storageUri.fsPath), 'state.vscdb');
+function open(ctx) {
   const { Database } = require('bun:sqlite');
-  const d = new Database(db);
+  return new Database(path.join(path.dirname(ctx.storageUri.fsPath), 'state.vscdb'));
+}
+
+/** What the workspace's record `key` lists. */
+function recorded(ctx, key) {
+  const d = open(ctx);
+  try {
+    const row = d.query('select value from ItemTable where key = ?').get(key);
+    return (row ? JSON.parse(row.value) : []).map(e => e.id);
+  } finally {
+    d.close();
+  }
+}
+
+/** Adds `ids` to the workspace's record `key`, and takes them out of the opposite one; no key: out of both. */
+function write(ctx, key, opposite, ids) {
+  const d = open(ctx);
   const others = name => {
     const row = d.query('select value from ItemTable where key = ?').get(name);
     return (row ? JSON.parse(row.value) : []).filter(e => !ids.some(id => id.toLowerCase() === e.id.toLowerCase()));
   };
   const save = (name, list) => d.query('insert or replace into ItemTable (key, value) values (?, ?)').run(name, JSON.stringify(list));
   try {
-    save(key, [...others(key), ...ids.map(id => ({ id }))]);
-    save(opposite, others(opposite));
+    if (key) save(key, [...others(key), ...ids.map(id => ({ id }))]);
+    for (const name of key ? [opposite] : [ENABLED, DISABLED]) save(name, others(name));
   } finally {
     d.close();
   }
@@ -85,6 +99,27 @@ async function run(ctx, log) {
   for (const id of formatters.named(vscode.workspace.workspaceFolders[0])) {
     if (!vscode.extensions.getExtension(id) && !enable.includes(id)) enable.push(id);
   }
+  // What devkit switched here and has no reason for any more goes back to the user's own choice: the project dropped the
+  // tool, or devkit's rules changed. A version that kept no list of its switches: those on its lists count as its own.
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const perFolder = config.get('perFolder', {});
+  const perFolderOff = config.get('perFolderOff', {});
+  const switched = ctx.workspaceState.get('devkit.switched') ?? [
+    ...recorded(ctx, ENABLED).filter(id => Object.keys(perFolder).some(k => same(k, id))).map(id => `+${id}`),
+    ...recorded(ctx, DISABLED).filter(id => Object.keys(perFolderOff).some(k => same(k, id))).map(id => `-${id}`),
+  ];
+  const named = formatters.named(vscode.workspace.workspaceFolders[0]);
+  const stale = [];
+  for (const change of switched) {
+    const id = change.slice(1);
+    if (change.startsWith('+')) {
+      const signals = Object.entries(perFolder).find(([k]) => same(k, id))?.[1];
+      if (!named.some(n => same(n, id)) && !(await any(signals, root))) stale.push(change);
+    } else {
+      const rule = Object.entries(perFolderOff).find(([k]) => same(k, id))?.[1];
+      if (!rule || !(await any(rule.when, root)) || await any(rule.unless, root)) stale.push(change);
+    }
+  }
   // Changes tried before that didn't take (an id not installed): don't loop on reloads.
   const tried = ctx.workspaceState.get('devkit.switchTried', []);
   const fresh = [...enable.map(id => `+${id}`), ...disable.map(id => `-${id}`)].filter(change => !tried.includes(change));
@@ -93,9 +128,19 @@ async function run(ctx, log) {
     vscode.window.setStatusBarMessage(`devkit: this folder's tools: ${took.join(' ')}`, 8000);
     await ctx.workspaceState.update('devkit.switchTried', tried.filter(c => !took.includes(c)));
   }
-  if (!fresh.length) return { reload: false };
+  const kept = switched.filter(change => !stale.includes(change));
+  await ctx.workspaceState.update('devkit.switched', [...new Set([...kept, ...fresh])]);
+  if (stale.length) {
+    log(`this folder, no longer needed: ${stale.join(' ')}`);
+    write(ctx, null, null, stale.map(change => change.slice(1)));
+  }
+  if (!fresh.length) {
+    if (!stale.length) return { reload: false };
+    vscode.commands.executeCommand('workbench.action.reloadWindow');
+    return { reload: true };
+  }
   log(`this folder: ${fresh.join(' ')}`);
-  await ctx.workspaceState.update('devkit.switchTried', [...tried.filter(c => !took.includes(c)), ...fresh]);
+  await ctx.workspaceState.update('devkit.switchTried', [...tried.filter(c => !took.includes(c) && !stale.includes(c)), ...fresh]);
   const on = fresh.filter(c => c.startsWith('+')).map(c => c.slice(1));
   const off = fresh.filter(c => c.startsWith('-')).map(c => c.slice(1));
   if (on.length) write(ctx, ENABLED, DISABLED, on);

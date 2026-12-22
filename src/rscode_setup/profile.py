@@ -51,20 +51,27 @@ def merge_settings(current: Mapping[str, object], ours: Mapping[str, object], re
     return merged
 
 
-def read_disabled(db: Path) -> list[str]:
+def _read_item(db: Path, key: str) -> object:
     if not db.exists():
-        return []
+        return None
     with sqlite3.connect(db) as conn:
-        row = conn.execute("select value from ItemTable where key = ?", (DISABLED_KEY,)).fetchone()
-    entries: list[dict[str, str]] = json.loads(row[0]) if row else []
-    return [e["id"] for e in entries]
+        conn.execute("create table if not exists ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)")
+        row = conn.execute("select value from ItemTable where key = ?", (key,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _write_item(db: Path, key: str, value: object) -> None:
+    db.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db) as conn:
+        conn.execute("create table if not exists ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)")
+        conn.execute("insert into ItemTable (key, value) values (?, ?)", (key, json.dumps(value)))
+
+
+def read_disabled(db: Path) -> list[str]:
+    entries = _read_item(db, DISABLED_KEY)
+    return [e["id"] for e in entries] if isinstance(entries, list) else []
 
 
 def write_disabled(db: Path, ids: list[str]) -> None:
     """Profile-level disabled extensions, the record the Extensions view writes on "Disable"."""
-    db.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(db) as conn:
-        conn.execute("create table if not exists ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)")
-        conn.execute(
-            "insert into ItemTable (key, value) values (?, ?)", (DISABLED_KEY, json.dumps([{"id": i} for i in ids]))
-        )
+    _write_item(db, DISABLED_KEY, [{"id": i} for i in ids])

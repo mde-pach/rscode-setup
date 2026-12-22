@@ -22,7 +22,11 @@ const vscode = require('vscode');
 // A command that never finishes must not block the next save.
 const TIMEOUT_MS = 5000;
 
-const commands = document => vscode.workspace.getConfiguration('devkit', document).get('commandsOnSave', []);
+// They are formatting too: none where format on save is off for the document's language (a project's choice, see
+// extension-early/src/toggles.js).
+const commands = document => (vscode.workspace.getConfiguration('editor', document).get('formatOnSave') === false
+  ? []
+  : vscode.workspace.getConfiguration('devkit', document).get('commandsOnSave', []));
 
 // Ruff's commands return before their edit reaches the document (the server applies it with a separate
 // workspace/applyEdit), and the next command would then compute its edit on stale text and corrupt the file (measured).

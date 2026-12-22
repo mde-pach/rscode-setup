@@ -64,6 +64,13 @@ def failing_py(root: Path) -> None:
     setup(root, "uv", "sync", "--frozen")
 
 
+def dependencies(root: Path) -> None:
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["httpx==1.0.0"]\n'
+    )
+    (root / "a.py").write_text("total = sum(\n    [1, 2],\n    start=3,\n)\nprint(total)\n")
+
+
 def untested_py(root: Path) -> None:
     """A project with a test file, and an environment without pytest."""
     copy("fix-test-py", root)
@@ -131,6 +138,7 @@ PROJECTS: dict[str, Callable[[Path], None]] = {
     "pytest": pytest_project,
     "ignored": ignored,
     "failing-py": failing_py,
+    "dependencies": dependencies,
     "untested-py": untested_py,
     "failing-ts": failing_ts,
     "failing-rs": failing_rs,

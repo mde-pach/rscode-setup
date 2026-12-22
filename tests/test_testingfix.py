@@ -47,7 +47,7 @@ RUNS = {
 
 @pytest.mark.parametrize("run", RUNS)
 def test_each_test_runs_with_the_profile_it_is_tagged_for(run: str) -> None:
-    source = Path(__file__).parent.parent / "extension-testing" / "src" / "testingfix.js"
+    source = Path(__file__).parent.parent / "extension-early" / "src" / "testingfix.js"
     out = subprocess.run([BUN, "-e", SCRIPT, str(source), run], capture_output=True, text=True, check=False)
     assert json.loads(out.stdout or "null") == RUNS[run], out.stderr
 

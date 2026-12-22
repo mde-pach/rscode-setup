@@ -272,6 +272,8 @@ class SharedWindow:
         while not out.exists():
             if self.app.poll() is not None or time.monotonic() > deadline:
                 state = "timed out" if self.app.poll() is None else f"rscode exited with {self.app.returncode}"
+                if self.app.poll() is None:
+                    state += f" ({self._capture()})"
                 self.app.kill()  # the next scenario starts a new window
                 self.app.wait()
                 self.app = None
@@ -282,6 +284,22 @@ class SharedWindow:
             time.sleep(0.02)
         seen.update(_descendants(self.app.pid, _tree()))
         return json.loads(out.read_text())
+
+    def _capture(self) -> str:
+        """What a hung window was doing: a sample of each of its processes' stacks, and its logs so far (rscode keeps
+        only its latest sessions)."""
+        assert self.app is not None
+        where = self.home / f"hang-{self.count}"
+        shutil.copytree(self.profile.user_data_dir / "logs", where / "logs", dirs_exist_ok=True)
+        processes = {self.app.pid: "rscode"} | _descendants(self.app.pid, _tree())
+        (where / "processes.txt").write_text("".join(f"{pid} {cmd}\n" for pid, cmd in processes.items()))
+        samples = [
+            subprocess.Popen(["sample", str(pid), "3", "-file", str(where / f"sample-{pid}.txt")], stdout=-3, stderr=-3)
+            for pid in processes
+        ]
+        for sample in samples:
+            sample.wait()
+        return f"captured in {where}"
 
     def _write(self, job: dict[str, object]) -> None:
         whole = self.job.with_suffix(".tmp")

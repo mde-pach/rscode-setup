@@ -63,7 +63,7 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
 
 - **Reported:** no. No issue or pull request about it in rscode's tracker, and the code is unchanged on its main branch
   (searched 2026-12-21).
-- **Workaround:** `extension-testing/src/testingfix.js` (`tags`).
+- **Workaround:** `extension-early/src/testingfix.js` (`tags`).
 - **Tracked by:** `test_rscode_never_runs_a_tagged_test_profile`.
 
 ## 3. (Fixed in 1.151.0.5) Error Lens messages drawn at the problem column
@@ -161,7 +161,7 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
   pull request for it: oven-sh/bun#51346, "read a pipe descriptor that new net.Socket({ fd }) adopts" (2026-12-19).
 - **State of the fix (2026-12-21):** open, automated checks green, confirmed on macOS arm64 and Linux by the reporter of the
   issue it fixes (oven-sh/bun#51273), waiting for a maintainer's review. rscode must then ship that Bun.
-- **Workaround:** `extension-testing/src/testingfix.js` (`pipes`).
+- **Workaround:** `extension-early/src/testingfix.js` (`pipes`).
 - **Tracked by:** `test_rscode_never_lists_pytest_tests`. It fails once rscode is fixed.
 
 ## 13. Extensions can't sign in (by rscode's choice)
@@ -204,6 +204,65 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
 - **Reported:** no; two searches of rscode's issues found nothing.
 - **Workaround:** `extension/src/testfixer.js` shows the file in a preview tab first.
 - **Tracked by:** nothing yet.
+
+## 16. Scrolling lags in a project with many tests
+
+- **What happens:** in a project with 4,564 pytest tests, scrolling any file lags (seen in rscode 1.151.0.5, 2026-12-21).
+- **Cause (from a profile taken while scrolling, and the source):** for the run icons, `tests_at_line`
+  (`workbench/testing_view.rs`) goes through all the tests of the project, building each one's path, for every visible line
+  of every frame. That was 89% of the drawing time. `active_editor_has_tests` (`testing_service.rs`) does one more such
+  pass at each key press or scroll event, whatever the settings.
+- **Workaround:** `extension-early/src/lazytests.js` tells rscode about a test file's tests only while they're needed
+  (the file is open, expanded in the Test Explorer, or in a run): it goes through a few hundred items instead of
+  thousands. The test extensions still see all their tests.
+- **Fix in rscode:** an index of the tests by file in `TestCollection` (`tests_in_file` in `testing.rs`).
+
+## 17. A test's run icon can't be clicked where breakpoints can be set
+
+- **What happens:** hovering the run icon beside a test (Python, any language with a debugger) shows the breakpoint hint
+  in its place, and a click adds a breakpoint instead of running the test (seen in rscode 1.151.0.5, 2026-12-22).
+- **Cause (source):** the glyph margin has one cell per line for both. `breakpoint_widget.rs` picks the breakpoint hint
+  as soon as the line is hovered, before `test_glyph`, so the icon's own click handler is never there to receive the
+  click. VS Code puts them in separate glyph margin lanes.
+- **Workaround:** `extension-early/src/runlenses.js`: "Run Test | Debug Test" above each test, as rust-analyzer shows
+  them, and the test's name underlined green or red after a run (a lens has the editor's one lens color). Tried first and
+  dropped: taking back the breakpoint the click adds and running the test (the hint still shows under the pointer, and
+  it didn't run the test in the owner's window).
+- **Fix in rscode:** draw the test icon instead of the hint on a line with tests, or give each its own lane.
+
+## 18. A reload can leave the window without extensions
+
+- **What happens:** now and then a window reload ends with the old extension host gone and no new one: no extension
+  runs until rscode is restarted. Seen in the test suite (2026-12-22, two of three full runs, each time a reload about a
+  second after the previous one, while extensions were still starting).
+- **Cause (a sample of the hung window, and the source):** the `exthost-session` thread is in
+  `main_thread_files::call` → `Session::ask_workbench`, waiting for the window to answer a request the old host sent
+  (likely `$unregisterProvider` of a file system provider, sent as the host stops). The window, reloading, never
+  answers, and `ask_workbench` only gives up when `pump` reports the host gone, which it doesn't. The main thread is
+  idle. That thread is the one that runs the extension host, so no new host starts.
+- **Workaround:** not found yet (to explore: devkit's own reloads, which per-folder enabling needs).
+- **Fix in rscode:** `ask_workbench` gives up once the host has exited or the window it asked is gone.
+
+## 19. The Test Explorer's selection can't be read
+
+- **What happens:** once the Test Explorer has been opened, the Playwright extension logs `command
+  '_testing.getExplorerSelection' not found` every second (seen in rscode 1.151.0.5, 2026-12-22).
+- **Cause:** `testing.getExplorerSelection` (in the extension host) asks the window's `_testing.getExplorerSelection`,
+  which rscode doesn't register.
+- **Workaround:** `extension-early/src/explorerselection.js` registers it and answers an empty selection: no error, but
+  Playwright's features that follow the explorer's selection see none.
+- **Fix in rscode:** register `_testing.getExplorerSelection`, answering the Test Explorer's selection.
+
+## 20. Running tests show a spinner that doesn't turn
+
+- **What happens:** while a test runs, its icon in the Test Explorer, the Test Results panel and beside its line is the
+  spinner, standing still (seen in rscode 1.151.0.5, 2026-12-22). The window looks stuck until the run ends.
+- **Cause:** `testing_view.rs` `state_icon` draws `ResultState::Running` as the plain `loading` codicon. VS Code draws
+  it as `loading~spin` (turning); rscode turns `~spin` icons only in the activity bar, the status bar, language status
+  and inline progress.
+- **Workaround:** none for those views: an extension can't draw in them. `extension-early/src/runlenses.js` shows the
+  running test's links as "Running…".
+- **Fix in rscode:** draw the running state with the spin animation, as `activity.rs` does for its badge.
 
 # Extension issues (not rscode)
 
@@ -250,3 +309,24 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
 - **Cause:** its bundled `typing_extensions` 4.11 uses `typing.no_type_check_decorator`, gone in 3.15 (as in E1). This
   is the latest release.
 - **Tests:** the yapf project (`tests/fixtures/format-oxfmt`) asks for Python 3.13.
+
+## E7. ms-python.python 2026.14.0 ends each test run 5 s after pytest
+
+- **What happens:** every run of Python tests stays running for 5 s after pytest has finished and reported its results.
+- **Cause:** when the result pipe closes, the extension's own `close` listener disposes its message reader before the
+  reader's `close` listener, added later, says the pipe closed. Said to a disposed reader, nobody hears it, so the run
+  waits out `RESULT_PIPE_DRAIN_TIMEOUT_MS` (5 s). On Node the pipe socket never reports closing on macOS, so VS Code most
+  likely waits the same 5 s.
+- **Workaround:** `extension-early/src/testingfix.js` `PipeReader`, which already stands in for Bun's pipe socket (#12),
+  calls its `close` listeners newest first.
+- **Tracked by:** `test_a_running_test_shows_it_runs_and_ends_with_pytest`.
+
+## E8. jimeh.actionlint 0.1.3 shows its status item on every file at startup
+
+- **What happens:** in a repo with `.github/workflows`, "✓ actionlint" is in the status bar as rscode starts, whatever
+  file is open. It goes away from non-workflow files only once another editor is chosen.
+- **Cause:** its status item shows itself as it is made, and the extension checks the active file only when the active
+  editor changes, never for the editor already open when it starts.
+- **Workaround:** `extension-early/src/statusitems.js` gives it the active editor once, as if just chosen, so its own
+  check hides the item.
+- **Tracked by:** `test_status_items_show_where_they_mean_something`.

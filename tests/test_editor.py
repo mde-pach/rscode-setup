@@ -1,8 +1,10 @@
 """The setup as rscode sees it: settings, language tools, formatters, completion, per-folder enabling."""
 
 import json
+import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -214,7 +216,7 @@ def bare(profile: Profile, tmp_path_factory: pytest.TempPathFactory) -> Iterator
 
 def test_rscode_never_lists_pytest_tests(bare: SharedWindow) -> None:
     """docs/rscode-issues.md #12: pytest collects the tests, but its answer never reaches the Python extension. Once
-    this fails, remove `pipes` from extension-testing/src/testingfix.js."""
+    this fails, remove `pipes` from extension-early/src/testingfix.js."""
     bare.lay_out("pytest", PROJECTS["pytest"])
     logs = str(bare.profile.user_data_dir / "logs")
     r = bare.run("pytestListed", {"label": "test_ok", "logsRoot": logs}, 60)
@@ -224,7 +226,7 @@ def test_rscode_never_lists_pytest_tests(bare: SharedWindow) -> None:
 def test_rscode_never_runs_a_tagged_test_profile(bare: SharedWindow) -> None:
     """docs/rscode-issues.md #2: of two controllers of the probe's own, the one that tags its profiles and tests, as the
     Python extension and vitest do, never runs. Once this fails, remove `tags` from
-    extension-testing/src/testingfix.js."""
+    extension-early/src/testingfix.js."""
     bare.lay_out("ignored", PROJECTS["ignored"])
     r = bare.run("testsAll", {"tagged": True}, 60)
     assert r.result["result"] == {"run": ["untagged"], "debug": ["untagged"]}
@@ -564,10 +566,331 @@ def test_pytest_is_only_used_where_it_is_installed(editor: Callable, project: Ma
     assert (r["before"], r["found"]) == ([], "test_above")
 
 
+def test_rscode_knows_the_tests_of_the_files_in_use_only(editor: Callable, project: Make) -> None:
+    """rscode goes through all its tests for each line it draws (docs/rscode-issues.md #16): it is told of a test file's
+    tests while the file is open or its tests run, and of the other test files only. Results still land on each test."""
+    root = project("pytest")
+    (root / "test_other.py").write_text("def test_far() -> None:\n    pass\n")
+    r = editor(root, "lazyTests", file="test_app.py").result
+    held = [label for label in r["before"] if label not in ("test_broken", "test_ok")]
+    assert "test_far" not in r["before"], held
+    assert {"test_app.py", "test_other.py", "test_ok", "test_broken"} <= set(r["before"])
+    assert r["ran"] == [
+        "test_app.py > test_broken: failed",
+        "test_app.py > test_ok: passed",
+        "test_other.py > test_far: passed",
+    ]
+    assert "test_far" not in r["after"], "given back once the run is over"
+    assert {"test_ok", "test_broken"} <= set(r["after"])
+
+
+def test_format_and_each_linter_switch_off_per_project_and_language(editor: Callable, project: Make) -> None:
+    """From the `{}` next to the language: Ruff off hides its problems, format off leaves the file as saved (formatter
+    and save-time fixers), both saved in the project's .vscode/settings.json; an item after the language says what's
+    off."""
+    root = project("pytest")
+    (root / "lint_me.py").write_text("import os\n\nx=1\n")
+    try:
+        r = editor(root, "toggles", file="lint_me.py", linter="charliermarsh.ruff", source="Ruff").result
+    finally:
+        (root / "lint_me.py").unlink()
+        shutil.rmtree(root / ".vscode", ignore_errors=True)
+    assert r["before"]["off"] == []
+    assert r["before"]["format"] is True
+    assert r["before"]["shown"] is False
+    assert r["hidden"] is True
+    n = len(r["lintOff"]["state"]["tools"])
+    assert r["lintOff"]["state"]["indicator"] == f"$(circle-slash) lint 1/{n}"
+    assert r["lintOff"]["saved"] == {"devkit.lintOff": {"python": ["charliermarsh.ruff"]}}
+    assert r["formatOff"]["text"] == "import os\n\nx=1\n\n"  # neither formatted nor fixed
+    assert r["formatOff"]["changedAfter"] is False
+    assert r["formatOff"]["saved"]["[python]"] == {
+        "editor.formatOnSave": False,
+        "files.trimTrailingWhitespace": False,
+        "files.trimFinalNewlines": False,
+        "files.insertFinalNewline": False,
+    }
+    assert r["allOff"]["indicator"] == "$(circle-slash) all off"
+    assert r["back"] is True
+    assert r["formatOn"]["text"] == "x = 1\n"  # Ruff formatted, and fixed the unused import
+    assert r["formatOn"]["saved"] in (None, {}, {"[python]": {}})
+    assert r["after"]["off"] == []
+    assert r["after"]["shown"] is False
+
+
+def test_status_items_show_where_they_mean_something(
+    editor: Callable, project: Make, shared_window: SharedWindow
+) -> None:
+    """Claude Code's status item stays hidden (the title bar has its button; no setting hides it). actionlint, started
+    with a Python file in front, shows its item only once a workflow file is (docs/rscode-issues.md E8). rumdl's item
+    shows on Markdown files only (on [markdown on, python off, markdown on again])."""
+    shared_window.quit()  # a window where actionlint and rumdl haven't started yet
+    root = project("pytest")
+    shutil.rmtree(root / ".github", ignore_errors=True)
+    (root / "notes.md").write_text("# Notes\n")
+    try:
+        r = editor(
+            root, "statusItems", file="test_app.py", workflow=".github/workflows/ci.yml", markdown="notes.md"
+        ).result
+    finally:
+        shutil.rmtree(root / ".github", ignore_errors=True)
+        (root / "notes.md").unlink()
+    assert r == {
+        "claudeShown": False,
+        "items": 1,
+        "hiddenOnFile": True,
+        "shownOnWorkflow": True,
+        "rumdl": [True, True, True],
+    }
+
+
+HOLD = 'import sys, time\nb = b"x" * (int(sys.argv[1]) * 1024 * 1024)\nprint(1, flush=True)\ntime.sleep(120)\n'
+
+
+def test_a_window_shows_what_it_uses(editor: Callable, project: Make, tmp_path: Path) -> None:
+    """The status bar shows this window's CPU and memory: what its extensions start and its terminals run count, a
+    program running elsewhere doesn't (to tell which of two windows to close)."""
+    script = tmp_path / "hold.py"
+    script.write_text(HOLD)
+    r = editor(project("pytest"), "resources", hold=[sys.executable, str(script)], mb=300).result
+    assert r["running"] == {"child": True, "terminal": True, "outside": True}
+    assert r["counted"] == {"child": True, "terminal": True, "outside": False}
+    assert r["extensionHost"] is True
+    # Always as long: padded with figure spaces (U+2007), so the items beside it don't move.
+    assert re.fullmatch(r"\$\(pulse\) [\u2007\d]{3}% · [\u2007\d]{2}\.\d\d GB", r["text"]), r["text"]
+
+
+def test_a_running_test_shows_it_runs_and_ends_with_pytest(editor: Callable, project: Make) -> None:
+    """While a test runs, its links say so instead of offering to run it again; the run ends once pytest has. pytest is
+    held in its collection until the test releases it. Without the fix, the Python extension waits 5 s for its result
+    pipe to say it closed (RESULT_PIPE_DRAIN_TIMEOUT_MS) before ending each run."""
+    root = project("pytest")
+    signal = root / ".released"
+    signal.unlink(missing_ok=True)
+    conftest = root / "conftest.py"
+    conftest.write_text(
+        "import time\nfrom pathlib import Path\n\n\n"
+        "def pytest_collection_modifyitems(config, items):\n"
+        "    if not config.option.collectonly:\n"
+        f"        while not Path({str(signal)!r}).exists():\n"
+        "            time.sleep(0.01)\n"
+    )
+    try:
+        r = editor(root, "runningLens", file="test_app.py", label="test_ok", signal=str(signal)).result
+    finally:
+        conftest.unlink()
+        signal.unlink(missing_ok=True)
+    assert r["during"] == ["$(loading) Running…"]
+    assert r["after"][0] == "$(play) Run Test"
+    assert r["endedAfter"] < 5000, r["endedAfter"]  # 5 s: the Python extension's wait for a close it never heard
+
+
+FIXTURE = '@pytest.fixture\ndef {name}() -> int:\n    """The {name} fixture."""\n    return 42\n'
+# Every way a test gets a fixture: the file it is defined in.
+FIXTURE_HOMES = {
+    "local": "tests/test_fixture.py",  # in the test module
+    "in_conftest": "conftest.py",
+    "nested": "tests/conftest.py",  # a conftest nearer the test
+    "star_imported": "tests/fixtures/data.py",  # `from … import *` in a conftest
+    "plugin": "tests/fixtures/plugin.py",  # `pytest_plugins` in the root conftest
+}
+
+
+def test_a_fixture_in_a_test_leads_to_its_definition(editor: Callable, project: Make) -> None:
+    """cmd+click on a fixture a test requests goes to the fixture, wherever it is defined, and hovering it shows the
+    fixture as a function."""
+    root = project("pytest")
+    files = {
+        "conftest.py": 'import pytest\n\npytest_plugins = ("tests.fixtures.plugin",)\n\n'
+        + FIXTURE.format(name="in_conftest"),
+        "tests/__init__.py": "",
+        "tests/fixtures/__init__.py": "",
+        "tests/conftest.py": "import pytest\n\nfrom tests.fixtures.data import *  # noqa: F403\n\n"
+        + FIXTURE.format(name="nested"),
+        "tests/fixtures/data.py": "import pytest\n\n\n" + FIXTURE.format(name="star_imported"),
+        "tests/fixtures/plugin.py": "import pytest\n\n\n" + FIXTURE.format(name="plugin"),
+        "tests/test_fixture.py": "import pytest\n\n\n"
+        + FIXTURE.format(name="local")
+        + "\n\n"
+        + "".join(f"def test_{n}({n}: int) -> None:\n    assert {n} == 42\n\n\n" for n in FIXTURE_HOMES),
+    }
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    expected = {
+        name: f"{file}:{files[file].splitlines().index(f'def {name}() -> int:')}"
+        for name, file in FIXTURE_HOMES.items()
+    }
+    try:
+        r = editor(root, "fixtureNavigation", file="tests/test_fixture.py", names=list(FIXTURE_HOMES)).result
+    finally:
+        (root / "conftest.py").unlink()
+        shutil.rmtree(root / "tests")
+    found = {name: expected[name] in r[name]["definitions"] for name in FIXTURE_HOMES}
+    assert all(found.values()), json.dumps({"found": found, "got": r}, indent=1)
+    # Hovered, the fixture shows as the function it is: its signature and docstring (ty alone shows `int`).
+    shown = {name: r[name]["hover"].replace("\\_", "_") for name in FIXTURE_HOMES}  # markdown escapes `_`
+    hovers = {name: f"def {name}() -> int" in shown[name] and f"The {name} fixture." in shown[name] for name in shown}
+    assert all(hovers.values()), json.dumps({"hovers": hovers, "got": r}, indent=1)
+
+
+@pytest.mark.parametrize("checker", ["mypy", "ty"])
+def test_the_projects_ty_is_used_only_where_it_checks(
+    editor: Callable, project: Make, shared_window: SharedWindow, checker: str
+) -> None:
+    """Where mypy checks, ty only navigates: the extension's own ty runs, not the project's (a dev dependency that may
+    predate fixture navigation: ty 0.0.74 has none). Where ty checks, the project's runs: its errors match its CI. The
+    project's ty here is a stand-in that notes it ran, then runs the bundled one."""
+    shared_window.quit()  # ty starts with the window: a window that opens this project
+    root = project("pytest")
+    pyproject = root / "pyproject.toml"
+    original = pyproject.read_text()
+    if checker == "mypy":
+        pyproject.write_text(original + "\n[tool.mypy]\nstrict = true\n")
+    bundled = next(Path(".cache/profile/extensions").glob("astral-sh.ty-*/bundled/libs/bin/ty")).resolve()
+    used = root / ".project-ty-ran"
+    stand_in = root / ".venv" / "bin" / "ty"
+    stand_in.write_text(f'#!/bin/sh\ntouch "{used}"\nexec "{bundled}" "$@"\n')
+    stand_in.chmod(0o755)
+    (root / "conftest.py").write_text("import pytest\n\n\n" + FIXTURE.format(name="answer"))
+    (root / "test_fixture.py").write_text("def test_answer(answer: int) -> None:\n    assert answer == 42\n")
+    try:
+        r = editor(root, "fixtureNavigation", file="test_fixture.py", names=["answer"]).result
+        ran = used.exists()
+    finally:
+        shared_window.quit()
+        pyproject.write_text(original)
+        for made in (stand_in, used, root / "conftest.py", root / "test_fixture.py"):
+            made.unlink(missing_ok=True)
+    assert ran is (checker == "ty")
+    assert "conftest.py:4" in r["answer"]["definitions"], json.dumps(r)
+
+
+GH = """#!/bin/sh
+# Stands in for the GitHub CLI: acme/old-name was renamed to acme/New-Name, acme/kept wasn't.
+case "$2" in
+  repos/acme/old-name) echo acme/New-Name ;;
+  repos/acme/kept|repos/acme/KEPT) echo acme/kept ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+def test_a_remote_follows_its_renamed_github_repository(editor: Callable, project: Make, tmp_path: Path) -> None:
+    """GitHub's search, which fills GitHub Pull Requests' lists, doesn't follow a renamed repository: its lists stay
+    empty. devkit points the remote (fetch and push URLs) at the current name, keeping its protocol, and says so;
+    remotes of repositories that weren't renamed (whatever their case) stay as they are."""
+    root = project("pytest")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(GH)
+    (bin_dir / "gh").chmod(0o755)
+    # The window's own check first (with the real CLI): before the repository exists, so it finds nothing to ask.
+    assert editor(root, "renamedRemotes", bin="").result == {"changed": []}
+    git = ["git", "-C", str(root)]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    commit = [
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "start",
+    ]
+    subprocess.run([*git, *commit], check=True)  # a repository git's extension can work with
+    try:
+        for args in (
+            ["remote", "add", "origin", "git@github.com:acme/old-name.git"],
+            ["config", "remote.origin.pushurl", "https://github.com/acme/old-name"],
+            ["remote", "add", "fork", "https://github.com/acme/KEPT.git"],
+            ["remote", "add", "elsewhere", "git@gitlab.com:acme/old-name.git"],
+        ):
+            subprocess.run([*git, *args], check=True)
+        r = editor(root, "renamedRemotes", bin=str(bin_dir)).result
+        keys = ("remote.origin.url", "remote.origin.pushurl", "remote.fork.url", "remote.elsewhere.url")
+        urls = {
+            k: subprocess.run([*git, "config", "--get", k], capture_output=True, text=True, check=True).stdout.strip()
+            for k in keys
+        }
+    finally:
+        shutil.rmtree(root / ".git")
+    assert urls == {
+        "remote.origin.url": "git@github.com:acme/New-Name.git",
+        "remote.origin.pushurl": "https://github.com/acme/New-Name",
+        "remote.fork.url": "https://github.com/acme/KEPT.git",
+        "remote.elsewhere.url": "git@gitlab.com:acme/old-name.git",
+    }
+    assert [(c["remote"], c["key"]) for c in r["changed"]] == [("origin", "url"), ("origin", "pushurl")]
+    assert r["again"] == []
+    shown = (
+        'Git remote "origin" now points to acme/New-Name: GitHub renamed acme/old-name to it (GitHub Pull Requests'
+        " searches by the current name)."
+    )
+    assert r["shown"] == [shown]
+
+
+def test_links_and_underline_follow_unsaved_edits(editor: Callable, project: Make) -> None:
+    """pytest gives a test's line as of the last save: lines added or removed above a test, before saving, move its
+    links and its underline with it, instead of leaving them where it was."""
+    root = project("pytest")
+    before = (root / "test_app.py").read_text()
+    r = editor(root, "lensesFollowEdits", file="test_app.py", label="test_broken").result
+    assert (root / "test_app.py").read_text() == before
+    assert r["dirty"] is True  # never saved: pytest never saw the edits
+    for step, at in r["steps"].items():
+        assert at["linksOnTests"], json.dumps(r)
+        assert at["labelLink"], json.dumps(r)
+        assert at["underlined"], json.dumps(r)
+        assert at["links"] == r["steps"]["before"]["links"], (step, at)
+
+
+def test_a_link_above_each_test_runs_it(editor: Callable, project: Make) -> None:
+    """The run icon beside a test can't be clicked in rscode (docs/rscode-issues.md #17): a "Run Test | Debug Test" link
+    above it runs it, and its name is underlined in the result's color. A failed one gets "Fix with Claude", which opens
+    Claude Code's panel with the failure, up to the user's Enter. Hovering the name shows the result's card, and the run
+    reveals its test in the Test Explorer."""
+    root = project("pytest")
+    lines = (root / "test_app.py").read_text().splitlines()
+    ok, broken = (
+        next(i for i, text in enumerate(lines) if f"def {name}" in text) for name in ("test_ok", "test_broken")
+    )
+    r = editor(root, "runLenses", file="test_app.py", label="test_broken").result
+    links = ["$(play) Run Test", "Debug Test"]
+    # A test that failed in an earlier run of the window already has its fix link.
+    assert [t for t in r["titles"] if "Fix" not in t[1]] == [[line, title] for line in (ok, broken) for title in links]
+    assert r["states"] == ["test_broken: failed"]
+    # The window keeps earlier results: test_ok is underlined green if an earlier test ran it.
+    assert r["underlined"]["failed"] == [[broken, 4, broken, 15]]
+    assert r["underlined"]["passed"] in ([], [[ok, 4, ok, 11]])
+    assert (r["fix"], r["claudeOpened"]) == ("$(sparkle) Fix with Claude", True)
+    # The card over the red name: the failure, then links to run it again and to fix it.
+    card = r["card"]
+    assert card.startswith("$(testing-failed-icon) **test_broken** failed"), (
+        card
+    )  # pytest gives no duration for a failure
+    assert "assert add(1, 1) == 3" in card
+    assert "$(play) Run Test" in card
+    assert "$(sparkle) Fix with Claude" in card
+    # The run's test, revealed in the Test Explorer without taking the focus.
+    assert r["revealed"] == [[r["runId"], False]]
+
+
+def test_dependi_reads_dependency_files_only(editor: Callable, project: Make) -> None:
+    """It took a Python file opened after pyproject.toml for one too, and asked PyPI about its lines."""
+    root = project("dependencies")
+    r = editor(root, "dependencies", manifest="pyproject.toml", source="a.py").result
+    assert r == {"told": None, "active": None, "asked": ["/httpx/json"]}
+
+
 FAKE_GH = """#!/bin/sh
-case "$1" in
-  auth) echo test-token ;;
-  api) printf 'HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: repo, workflow\\r\\n\\r\\n{"login": "octo", "id": 1}' ;;
+case "$1 $2" in
+  "auth token") echo test-token ;;
+  "auth refresh") [ REFUSE = yes ] || echo ", $6" > "$0.added" ;;
+  "api "*) printf 'HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: repo, workflow%s\\r\\n\\r\\n{"login": "octo", "id": 1}' \
+    "$(cat "$0.added" 2>/dev/null)" ;;
 esac
 """
 
@@ -578,18 +901,27 @@ GITHUB = {
 }
 
 
-@pytest.mark.parametrize("answer", ["Cancel", "Allow"])
+@pytest.mark.parametrize(("answer", "refuse"), [("Cancel", "no"), ("Allow", "no"), ("Allow", "yes")])
 @pytest.mark.parametrize("ext_id", GITHUB)
 def test_github_extensions_sign_in_with_the_github_cli(
-    editor: Callable, workspace: Make, tmp_path: Path, ext_id: str, answer: str
+    editor: Callable, workspace: Make, tmp_path: Path, ext_id: str, *, answer: str, refuse: str
 ) -> None:
     """rscode has no GitHub sign-in (docs/rscode-issues.md #13): extension-github answers, once the user allows it."""
     gh = tmp_path / "gh"
-    gh.write_text(FAKE_GH)
+    gh.write_text(FAKE_GH.replace("REFUSE", refuse))
     gh.chmod(0o755)
-    r = editor(workspace("py-bare"), "githubSignIn", id=ext_id, gh=str(tmp_path), answer=answer).result
+    run = editor(workspace("py-bare"), "githubSignIn", check=False, id=ext_id, gh=str(tmp_path), answer=answer)
+    # Allowed, GitHub Pull Requests goes to GitHub with the stand-in's token, which GitHub refuses.
+    assert [p for p in run.problems() if "Bad credentials" not in p and "GET /user - 401" not in p] == []
+    r = run.result
     assert (r["active"], r["silent"]) == (True, None), "nothing is handed out before the user allows it"
     assert r["asked"] == [f'Allow "{GITHUB[ext_id]}" to use the GitHub account octo?']
     session = ["octo", "test-token"]
     assert (r["first"], r["again"]) == ((session, session) if answer == "Allow" else ("Cancelled", None))
     assert not r["wider"], "permissions the CLI does not have are not claimed"
+    # Without read:user and user:email, GitHub Pull Requests shows its "Sign in" button rather than empty views.
+    assert r["anyBefore"] is None
+    if answer == "Allow":
+        added = ["repo", "workflow", "read:user", "user:email"]
+        assert r["widened"] == ("Cancelled" if refuse == "yes" else added), "missing permissions are added through gh"
+        assert r["anyAfter"] == (None if refuse == "yes" else added)

@@ -32,7 +32,7 @@ Options: `--no-brew`, `--no-models`, `--user-data-dir DIR` (another profile, as 
 | Rust | rust-analyzer with clippy on save (its safe fixes applied), rustfmt, lldb-dap |
 | JS / TS | tsrs (rscode's TypeScript 7 checker), Biome (lint, format); Prettier, oxc and ESLint only in folders that configure them |
 | Other | tombi (TOML), YAML with SchemaStore, GitHub Actions + actionlint + zizmor, rumdl (Markdown), typos, bash-ide + shellcheck, shfmt, sqruff, Docker + hadolint + dockerfmt, EditorConfig, Error Lens, Claude Code |
-| Everywhere | Dependi (latest dependency versions), Coverage Gutters, Mermaid in the Markdown preview, SQLTools (PostgreSQL, MySQL, SQLite), GitHub pull requests (can't sign in: rscode issue #13), Make targets in Run Task, lock files nested under their manifest |
+| Everywhere | Dependi (latest dependency versions), Coverage Gutters, Mermaid in the Markdown preview, SQLTools (PostgreSQL, MySQL, SQLite), GitHub pull requests (signed in through `gh`), Make targets in Run Task, lock files nested under their manifest |
 
 A project's own `.vscode/settings.json` overrides any of it.
 
@@ -43,7 +43,7 @@ When a project configures another tool, it gets that tool (devkit, per folder; t
 
 | The project configures | It gets |
 |---|---|
-| mypy (`mypy.ini`, `[tool.mypy]`, `setup.cfg [mypy]`) | mypy, basedpyright for completion/hover; ty off |
+| mypy (`mypy.ini`, `[tool.mypy]`, `setup.cfg [mypy]`) | mypy for the errors; ty for completion/hover only |
 | pyright (`pyrightconfig.json`, `[tool.pyright]`) | basedpyright with the project's mode; ty off |
 | pyrefly (`pyrefly.toml`, `[tool.pyrefly]`) | pyrefly; ty off |
 | flake8, pylint, stylelint | that linter, next to ours |
@@ -143,7 +143,21 @@ Point at **✦** in the status bar for the models' card; a click opens the same 
 
 rscode has no sign-in for extensions, so GitHub Pull Requests never starts and GitHub Actions can't connect. A small
 extension (`extension-github`) gives them the account of the GitHub CLI: run `gh auth login` once. Each extension must be
-allowed the first time, and then has all the permissions of that sign-in. The token stays in the CLI's storage.
+allowed the first time, and then has all the permissions of that sign-in. When it needs more than `gh` has (GitHub Pull
+Requests: `read:user`, `user:email`), a terminal opens with `gh auth refresh` to add them. The token stays in the CLI's
+storage.
+
+### Renamed GitHub repositories
+
+GitHub redirects a renamed or moved repository's old name for git and its API, but not for its search, which GitHub
+Pull Requests fills its lists with: they stay at "0 pull requests". When a project opens, devkit asks GitHub (through
+`gh`) for each GitHub remote's current name, and points the remote's URLs at it, as GitHub asks: only the clone's
+`.git/config` changes, and a notification says so.
+
+### First opening of a project
+
+rscode opens a folder it doesn't know in Restricted Mode: only ruff, ty and a few others run. Trust the folder (click
+**Restricted Mode** in the bottom bar) to get the rest: Claude, completion, the Test Explorer, GitHub.
 
 ### Extensions enabled only where a folder needs them
 
@@ -174,7 +188,7 @@ installed one). A test tells you once rscode is fixed.
 | TS (vitest) | yes, with devkit's correction |
 
 Run, debug and breakpoints are those of each tool's own extension. Two bugs would keep pytest and vitest out
-(`docs/rscode-issues.md` #2 and #12), so `extension-testing/src/testingfix.js` corrects both as the window starts (about 3 ms):
+(`docs/rscode-issues.md` #2 and #12), so `extension-early/src/testingfix.js` corrects both as the window starts (about 3 ms):
 
 - **pytest's tests are never listed:** Bun, which runs rscode's extensions, never reads the kind of pipe pytest answers
   through. devkit reads it.
@@ -183,8 +197,36 @@ Run, debug and breakpoints are those of each tool's own extension. Two bugs woul
 
 A test shows each bug without devkit, and fails once it is fixed: remove that half of the file then.
 
-`devkit-testing` is a second small extension only because this has to be done before the test extensions start. devkit
+`extension-early` is a second small extension only because this has to be done before the extensions it corrects start
+(its id sorts first: rscode starts them in alphabetical order). devkit
 itself starts once the window is up.
+
+### Format and lint, per project and language
+
+Click `{}` next to the language in the status bar, then **Format on save · lint n/n**: uncheck **Format on save** or
+any linter that reported on files of that language (Ruff, ty, mypy, flake8, rumdl…). It applies to this project and
+this language only, and is saved in the project's `.vscode/settings.json`:
+
+- format off: `"[makefile]": { "editor.formatOnSave": false, … }`, with the whitespace changes on save and devkit's save
+  fixes (Ruff, Biome) off too;
+- a linter off: `"devkit.lintOff": { "markdown": ["rvben.rumdl"] }`: its problems are no longer shown for that language.
+
+While something is off for the open file's language, `⊘ format`, `⊘ lint 1/3` or `⊘ all off` follows the language in
+the status bar. Formatting only ever runs on save: not on opening, typing or pasting.
+
+### Window usage
+
+The status bar shows the window's CPU and memory (a pulse icon, then `3% · 1.20 GB`): everything its extensions started (language
+servers, linters, test runs) and what runs in its terminals. Point at it for the biggest. With two windows open, it
+tells which one to close. rscode's main process draws all windows, and isn't counted.
+
+### pytest fixtures
+
+cmd+click on a fixture in a test's parameters goes to its definition (ty, wherever the fixture is: the module, a
+conftest, a `from … import *` there, a `pytest_plugins` module). Hovering it shows the fixture as a function: its
+decorators, signature and docstring (devkit adds it: ty alone shows the value's type). Where mypy is the project's
+checker, ty only navigates, so the extension's own ty runs rather than the project's, which may be too old for fixtures
+(ty 0.0.74 is).
 
 ### Fixing a failing test
 

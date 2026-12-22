@@ -8,8 +8,8 @@ const { models } = require('./server');
 
 const SCHEME = 'devkit-fix'; // the proposed text of a file, for the diff
 
-// devkit-testing sees every test run: { failures } (extension-testing/src/observer.js).
-const testing = () => vscode.extensions.getExtension('mde-pach.devkit-testing')?.exports;
+// extension-early sees every test run: { failures } (extension-early/src/observer.js).
+const testing = () => vscode.extensions.getExtension('a-devkit.early')?.exports;
 
 /** The diff of the proposed changes, and the user's answer. */
 async function review(folder, label, found, proposed) {

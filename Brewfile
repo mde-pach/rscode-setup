@@ -11,6 +11,8 @@ brew "ast-grep"
 # GitHub Actions workflows: correctness (actionlint) and security (zizmor), both run by their extensions
 brew "actionlint"
 brew "zizmor"
+# GitHub sign-in of the extensions (extension-github), and the renamed-repository check (devkit)
+brew "gh"
 # Python project tools (the test matrix needs each for real; whether the setup should install them is still open)
 brew "uv"
 brew "pdm"
