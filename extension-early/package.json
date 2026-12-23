@@ -2,7 +2,7 @@
   "name": "early",
   "displayName": "devkit early",
   "description": "The part of devkit that corrects other extensions, started before them: the Test Explorer, pytest, ty and Dependi.",
-  "version": "0.14.5",
+  "version": "0.14.6",
   "publisher": "a-devkit",
   "engines": {
     "vscode": "^1.90.0"

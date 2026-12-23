@@ -354,3 +354,13 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
   `fsPath`, where editors write the drive `c:`.
 - **Workaround:** `extension-early/src/drivecase.js` starts direnv in `C:`.
 - **Tests:** `tests/test_drivecase.py`, and `test_direnv_applies_an_envrc_the_user_allowed` on Windows.
+
+## E10. rust-lang.rust-analyzer 0.4.3160 may never list a project's tests
+
+- **What happens:** now and then, mostly on a slow machine, the Test Explorer stays empty for a Rust project until the
+  window is reloaded. Seen in the test suite on Linux, two runs out of three.
+- **Cause (read in both sources):** the editor asks for the first tests once, as the server starts. The server answers "no
+  test" while it loads the project, and later only sends the tests of open files, whose package the extension doesn't
+  know. `extension-early/src/lazytests.js` made it worse: it answered before the extension could.
+- **Workaround:** `lazytests.js` asks again until a package is there.
+- **Tests:** `tests/test_lazytests.py`.

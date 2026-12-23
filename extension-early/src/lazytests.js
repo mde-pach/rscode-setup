@@ -147,12 +147,36 @@ function runs(controller) {
   };
 }
 
+// rust-analyzer answers "no test" while it loads the project, and is asked only once: as it starts (docs/rscode-issues.md
+// #E10). It is asked again until it names a package, for two minutes in all.
+const LATE = 'rustAnalyzerTestController';
+const FIRST_WAIT = 500;
+const LAST_WAIT = 60000;
+
+/** Asks an extension for its first tests. */
+function roots(controller, handler) {
+  const answer = Promise.resolve(handler(undefined));
+  const again = async wait => {
+    if (controller.items.size || wait > LAST_WAIT) return;
+    await new Promise(resolve => { setTimeout(resolve, wait).unref?.(); });
+    if (controller.items.size) return;
+    await handler(undefined);
+    await again(wait * 2);
+  };
+  if (controller.id === LATE) answer.then(() => again(FIRST_WAIT)).catch(() => {}); // its server has stopped
+  return answer;
+}
+
 /** Expanding a held file in the Test Explorer asks for its children: they are handed over. */
 function expand(controller) {
   let theirs = controller.resolveHandler;
+  let unanswered = false; // rscode asked for the first tests before the extension could tell
   const ours = item => {
     if (item && lazy.has(item)) { want(item, 'expanded'); return undefined; }
-    return theirs?.(item);
+    if (item) return theirs?.(item);
+    if (theirs) return roots(controller, theirs);
+    unanswered = true;
+    return undefined;
   };
   // The host reads the handler it was given through the controller's own setter.
   let holder = controller;
@@ -162,7 +186,12 @@ function expand(controller) {
   setter.call(controller, ours);
   Object.defineProperty(controller, 'resolveHandler', {
     get: () => ours,
-    set: handler => { theirs = handler; },
+    set: handler => {
+      theirs = handler;
+      if (!handler || !unanswered) return;
+      unanswered = false;
+      roots(controller, handler).catch(() => {});
+    },
     configurable: true,
     enumerable: true,
   });
