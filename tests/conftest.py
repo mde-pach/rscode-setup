@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 import subprocess
 import time
+import warnings
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -218,6 +219,9 @@ def launch(
     return Run(code, result, set(seen.values()), left, tail.errors(), tail.shown())
 
 
+NO_HOST_S = 20  # a window without any process of its own: its extension host is never coming
+
+
 class SharedWindow:
     """One test-mode rscode for many scenarios (tests/probe/index.js). Scenarios on the same project (`lay_out`) run one
     after the other in the window as it is, with the language tools already up. Projects share nothing but the folder's
@@ -275,11 +279,9 @@ class SharedWindow:
         out = self.home / f"{self.count}.json"
         self._write(job | {"n": self.count, "out": str(out)})
         if self.app is None:
-            env = {"PROBE_JOB": str(self.job)}
-            extra = _test_mode(self.disable)
-            self.app = _start(self.profile, self.folder, "probe", env, notes=self.notes, extra=extra)
+            self._open()
         deadline = time.monotonic() + timeout_s
-        sample = 0.0
+        sample, alive = 0.0, time.monotonic()
         while not out.exists():
             if self.app.poll() is not None or time.monotonic() > deadline:
                 state = "timed out" if self.app.poll() is None else f"rscode exited with {self.app.returncode}"
@@ -290,11 +292,23 @@ class SharedWindow:
                 self.app = None
                 return {"ok": False, "error": f"{job.get('scenario', 'reload')}: {state}"}
             if time.monotonic() > sample:
-                seen.update(_descendants(self.app.pid, _tree()))
+                if running := _descendants(self.app.pid, _tree()):
+                    alive = time.monotonic()
+                seen.update(running)
                 sample = time.monotonic() + 0.25
+            if time.monotonic() - alive > NO_HOST_S:  # docs/rscode-issues.md #18: a new window takes the job
+                warnings.warn(f"rscode started no extension host for {job.get('scenario', 'reload')}", stacklevel=2)
+                self.app.kill()
+                self.app.wait()
+                self._open()
+                alive = time.monotonic()
             time.sleep(0.02)
         seen.update(_descendants(self.app.pid, _tree()))
         return json.loads(out.read_text())
+
+    def _open(self) -> None:
+        env = {"PROBE_JOB": str(self.job)}
+        self.app = _start(self.profile, self.folder, "probe", env, notes=self.notes, extra=_test_mode(self.disable))
 
     def _capture(self) -> str:
         """What a hung window was doing: a sample of each of its processes' stacks, and its logs so far (rscode keeps
