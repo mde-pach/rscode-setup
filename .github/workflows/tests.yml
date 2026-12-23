@@ -26,7 +26,8 @@ jobs:
           - { name: windows, runner: windows-2025 }
         part:
           - { name: setup, args: "-m 'not editor'" }
-          - { name: editor, args: tests/test_editor.py }
+          - { name: editor-1, args: tests/test_editor.py --half 1 }
+          - { name: editor-2, args: tests/test_editor.py --half 2 }
           - { name: tools, args: tests/test_project_tools.py tests/test_python_envs.py tests/test_startup.py }
     defaults:
       run:
@@ -60,7 +61,7 @@ jobs:
             .cache/profile/extensions
           key: ${{ matrix.system.name }}-${{ hashFiles('config/tools.toml', 'config/extensions.json') }}
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: matrix.part.name == 'editor'
+        if: startsWith(matrix.part.name, 'editor')
         with:
           path: ~/.cache/huggingface
           key: completion-model-${{ matrix.system.name }}

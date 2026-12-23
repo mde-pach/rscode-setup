@@ -597,6 +597,17 @@ def live(profile: Profile, tmp_path_factory: pytest.TempPathFactory) -> Callable
     return run
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--half", type=int, choices=(1, 2), help="only the first or the second half of the tests: in CI")
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if half := config.getoption("half"):
+        middle = len(items) // 2
+        items[:] = items[:middle] if half == 1 else items[middle:]
+
+
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """On GitHub, say why a test failed at once: a job stopped at its time limit prints no summary."""
     if report.failed and os.environ.get("CI"):
