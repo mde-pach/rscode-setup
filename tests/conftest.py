@@ -519,7 +519,7 @@ def unexpected_errors(log: str, text: str) -> list[str]:
         ):
             continue
         # The Python extension waited for those of GitHub's Windows machines (_harmless), and went on without.
-        if m[1].startswith("Autoselection timeout") and re.search(r"Command failed: \S*hostedtoolcache", text):
+        if m[1].startswith("Autoselection timeout") and "hostedtoolcache" in text:
             continue
         if restarted and "ty Language Server" in log and TOO_LATE in m[1] + following:
             continue

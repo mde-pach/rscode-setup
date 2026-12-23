@@ -166,7 +166,7 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
   turn of the event loop for each message, and loses those it still held. Recorded: a close 2 ms after the data lost the
   project's tests, one 24 ms after didn't. A run's results are read the same way.
 - **Workaround:** `extension-early/src/testingfix.js` (`pipes`; on Windows, `serverPipes` holds the close back).
-- **Tracked by:** `test_rscode_never_lists_pytest_tests`. It fails once rscode is fixed.
+- **Tracked by:** `test_rscode_never_lists_pytest_tests`, on macOS and Linux. It fails once rscode is fixed.
 
 ## 13. Extensions can't sign in (by rscode's choice)
 

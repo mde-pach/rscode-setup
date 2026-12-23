@@ -31,17 +31,21 @@ const commands = document => (vscode.workspace.getConfiguration('editor', docume
 // Ruff's commands return before their edit reaches the document (the server applies it with a separate
 // workspace/applyEdit), and the next command would then compute its edit on stale text and corrupt the file (measured).
 // So each command waits for the document's change event; a command with nothing to fix sends none, and that case
-// costs NO_EDIT_MS.
+// costs NO_EDIT_MS; more where the editor is slow to answer, as its edit is then late too (seen on Windows: Ruff's second
+// edit was refused, with a message, as its first arrived after 500 ms).
 const NO_EDIT_MS = 500;
+const ANSWERS = 10;
 
 function changed(document) {
   let dispose;
+  let giveUpAfter;
   const promise = new Promise(resolve => {
     const sub = vscode.workspace.onDidChangeTextDocument(e => { if (e.document === document && e.contentChanges.length) resolve(true); });
-    const timer = setTimeout(() => resolve(false), NO_EDIT_MS);
+    let timer;
     dispose = () => { sub.dispose(); clearTimeout(timer); };
+    giveUpAfter = ms => { timer = setTimeout(() => resolve(false), ms); };
   });
-  return { promise: promise.finally(() => dispose()), dispose };
+  return { promise: promise.finally(() => dispose()), dispose, giveUpAfter };
 }
 
 async function run(command, document, log) {
@@ -53,8 +57,13 @@ async function run(command, document, log) {
     edit.dispose();
     return;
   }
+  // The editor's main process answers this after what it was sent before, the edit included, has reached it.
+  const asked = Date.now();
+  await Promise.race([vscode.commands.executeCommand('setContext', 'devkit.fixing', true), timeout]).catch(() => {});
+  edit.giveUpAfter(Math.max(NO_EDIT_MS, ANSWERS * (Date.now() - asked)));
   await edit.promise;
 }
+exports.run = run;
 
 // FIXME(rscode #6): Biome has no command for its fixes, unlike Ruff, so devkit.biomeCheck runs the Biome CLI on the
 // document's text (`biome check --write --stdin-file-path`): safe fixes, import sorting and formatting, with the

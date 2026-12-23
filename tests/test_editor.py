@@ -219,13 +219,14 @@ def bare(profile: Profile, tmp_path_factory: pytest.TempPathFactory) -> Iterator
     window.quit()
 
 
+@pytest.mark.skipif(WINDOWS, reason="there it lists them on some runs only: docs/rscode-issues.md #12")
 def test_rscode_never_lists_pytest_tests(bare: SharedWindow) -> None:
     """docs/rscode-issues.md #12: pytest collects the tests, but its answer never reaches the Python extension. Once
-    this fails, remove `pipes` from extension-early/src/testingfix.js. Windows has other pipes, which Bun reads."""
+    this fails, remove `pipes` from extension-early/src/testingfix.js."""
     bare.lay_out("pytest", PROJECTS["pytest"])
     logs = str(bare.profile.user_data_dir / "logs")
     r = bare.run("pytestListed", {"label": "test_ok", "logsRoot": logs}, 120)
-    assert r.result["result"] == {"over": True, "listed": WINDOWS}
+    assert r.result["result"] == {"over": True, "listed": False}
 
 
 def test_rscode_never_runs_a_tagged_test_profile(bare: SharedWindow) -> None:

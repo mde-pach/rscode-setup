@@ -85,6 +85,10 @@ jobs:
           uv tool install -q pipenv
           # The runner's default is 3.15, where the mypy and pylint extensions crash (docs/rscode-issues.md E1).
           cygpath -w "$(ls -d /c/hostedtoolcache/windows/Python/3.13.*/x64 | tail -1)" >> "$GITHUB_PATH"
+          # Each takes up to 15 s to start the first time, and the Python extension starts them all.
+          for python in /c/hostedtoolcache/windows/Python/3.*/x64/python.exe; do
+            time "$python" -I -c 'import json, os, site, subprocess, sys, sysconfig; print(sys.version)'
+          done
       - name: pytest
         env:
           CHOSEN: ${{ inputs.args }}
