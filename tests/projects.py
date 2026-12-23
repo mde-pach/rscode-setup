@@ -4,6 +4,7 @@ side in one folder, with what their tools need installed or built. A test that c
 import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from collections.abc import Callable
@@ -24,6 +25,23 @@ def user_env() -> dict[str, str]:
     ci = ("CI", "GITHUB_", "RUNNER_")
     kept = {k: v for k, v in os.environ.items() if k not in leaked and not k.startswith(ci)}
     return {**kept, "PATH": path}
+
+
+def remove(folder: Path) -> None:
+    """Deletes a folder, git's read-only files too, which Windows refuses to delete as they are."""
+
+    def writable(delete: Callable[[str], object], path: str, _: BaseException) -> None:
+        Path(path).chmod(stat.S_IWRITE)
+        delete(path)
+
+    shutil.rmtree(folder, onexc=writable if WINDOWS else None)
+
+
+def sqltools_env() -> dict[str, str]:
+    """What makes SQLTools' server keep its database drivers in SQLTOOLS_HOME."""
+    home = {"HOME": str(SQLTOOLS_HOME)}
+    local = {"USERPROFILE": str(SQLTOOLS_HOME), "LOCALAPPDATA": str(SQLTOOLS_HOME / "AppData" / "Local")}
+    return home | local if WINDOWS else home
 
 
 def copy(fixture: str, target: Path) -> Path:

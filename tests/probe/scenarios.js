@@ -235,7 +235,10 @@ module.exports = {
       }
       return found;
     };
-    const rendered = () => logs().some(f => fs.readFileSync(f, 'utf8').split('\n').some(l => l.includes(line) && [target, path.join(root(), file), `${line}${file}`].some(t => l.endsWith(t))));
+    // Windows: a tool writes the drive in its own case, and either slash.
+    const same = text => (process.platform === 'win32' ? text.trimEnd().toLowerCase().replaceAll('\\', '/') : text);
+    const wanted = [target, path.join(root(), file), `${line}${file}`].map(same);
+    const rendered = () => logs().some(f => fs.readFileSync(f, 'utf8').split('\n').some(l => l.includes(line) && wanted.some(t => same(l).endsWith(t))));
     // Polled: fs.watch on the logs tree missed changes, and the test then only passed at its time limit.
     const ok = await until(rendered, capMs, 50);
     return { rendered: ok, ms: Date.now() - since };

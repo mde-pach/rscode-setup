@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from conftest import FIXTURES, SharedWindow, user_env
-from projects import PROJECTS
+from projects import PROJECTS, remove
 from setup import APP_FILES, BUN, EXE, WINDOWS, Profile, Setup, pins
 from stand_in import stand_in
 
@@ -588,7 +588,7 @@ def test_pytest_is_only_used_where_it_is_installed(editor: Callable, project: Ma
     args = {"file": "test_ranges.py", "label": "test_above", "install": "uv sync --frozen --quiet"}
     root = project("untested-py")
     r = editor(root, "pytestAppears", **args).result
-    assert r["executable"].startswith(str(root.resolve() / ".venv")), r["executable"]
+    assert Path(r["executable"]).is_relative_to(root.resolve() / ".venv"), r["executable"]
     assert (r["before"], r["found"]) == ([], "test_above")
 
 
@@ -615,7 +615,7 @@ def test_format_and_each_linter_switch_off_per_project_and_language(editor: Call
     and save-time fixers), both saved in the project's .vscode/settings.json; an item after the language says what's
     off."""
     root = project("pytest")
-    (root / "lint_me.py").write_text("import os\n\nx=1\n")
+    (root / "lint_me.py").write_text("import os\n\nx=1\n", newline="\n")
     try:
         r = editor(root, "toggles", file="lint_me.py", linter="charliermarsh.ruff", source="Ruff").result
     finally:
@@ -837,7 +837,7 @@ def test_a_remote_follows_its_renamed_github_repository(editor: Callable, projec
             for k in keys
         }
     finally:
-        shutil.rmtree(root / ".git")
+        remove(root / ".git")
     assert urls == {
         "remote.origin.url": "git@github.com:acme/New-Name.git",
         "remote.origin.pushurl": "https://github.com/acme/New-Name",

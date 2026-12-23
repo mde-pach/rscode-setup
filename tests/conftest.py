@@ -17,7 +17,7 @@ from typing import Any
 import headless_app
 import own_tools  # noqa: F401 -- first: the others find the tools it sets
 import pytest
-from projects import FIXTURES, PROJECTS, SQLTOOLS_HOME, user_env
+from projects import FIXTURES, PROJECTS, remove, sqltools_env, user_env
 from setup import MACOS, WINDOWS, Profile, Setup, build, pins
 
 REPO = Path(__file__).resolve().parents[1]
@@ -237,7 +237,7 @@ class SharedWindow:
         # A user data folder of its own: a second rscode started on the same one would hand over to this window.
         self.profile = Profile(home / "profile", profile.extensions_dir)
         self.profile.settings.parent.mkdir(parents=True)
-        own = {"sqltools.languageServerEnv": {"HOME": str(SQLTOOLS_HOME)}}
+        own = {"sqltools.languageServerEnv": sqltools_env()}
         self.profile.settings.write_text(json.dumps(json.loads(profile.settings.read_text()) | own))
         self.job, self.notes = home / "job" / "job.json", home / "notifications"
         self.job.parent.mkdir()
@@ -278,7 +278,8 @@ class SharedWindow:
         while left := list(self.folder.iterdir()):
             for child in left:
                 if child.is_dir() and not child.is_junction():
-                    shutil.rmtree(child, ignore_errors=True)
+                    with contextlib.suppress(OSError):
+                        remove(child)
                 else:
                     with contextlib.suppress(OSError):
                         child.unlink()
@@ -452,6 +453,8 @@ def _harmless(log: str, before: str, message: str, following: str) -> bool:
         (message.startswith("Activating extension") and following.endswith("Canceled: Canceled"))
         # A list (GitHub's, SQLTools', lldb-dap's modules) still loading when its session or its window went away.
         or (message.startswith("Unable to refresh tree view") and message.endswith(": Canceled"))
+        # Claude Code still starting as its window closes or reloads.
+        or ("Claude VSCode.log" in log and message.endswith("Host shutting down"))
         or message.startswith("extension activation failed [Canceled")  # the same, as the Python extension logs it
         # The host logs "read error" whenever a debug adapter's output closes before it let go of the ended session
         # (extHostDebugService's ExecutableDebugAdapter): both orders are normal once the session is over.
