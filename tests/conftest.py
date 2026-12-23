@@ -474,6 +474,8 @@ def _harmless(log: str, before: str, message: str, following: str) -> bool:
         or (biome and message.startswith(BIOME_RECONNECTS) and "connection got disposed" in following)
         # The Python extension gave up on a Python that GitHub's Windows machines come with: too slow to answer.
         or ("Command failed" in message and "hostedtoolcache" in message and "get_output_via_markers.py" in message)
+        # What the same extension calls the Python of GitHub's Windows machines.
+        or ("interpreter type is detected as Unknown" in message and "hostedtoolcache" in message.lower())
         # Biome removes the copy of its program it ran while that one is still ending, which Windows refuses.
         or (WINDOWS and "EPERM" in message and ", rm " in message and "biomejs.biome" in message)
     )

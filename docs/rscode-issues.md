@@ -389,3 +389,12 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
   file on Windows too; Bun writes `vitest.exe` only.
 - **Workaround:** devkit starts it where `vitest.exe` is there (`extension/src/extension.js`).
 - **Tests:** `test_a_test_file_runs_from_the_test_explorer[vitest]` on Windows.
+
+## E12. On Windows, ms-python.python 2026.14.0 can't debug a test
+
+- **What happens:** "Debug Test" on a pytest test starts nothing. The Python extension logs "Failed to start debug session".
+- **Cause (the debugger's answer, 2026-12-23):** `launch: Invalid message: Found duplicate in "env": PATH`. The environment
+  it is given has both `Path` and `PATH`, one variable on Windows.
+- **Not known:** whether VS Code, which runs extensions on Node, gives both too.
+- **Workaround:** devkit joins the two before the debugger gets them (`extension/src/debugfix.js`).
+- **Tests:** `tests/test_debugfix.py`, and `test_a_test_stops_at_a_breakpoint_from_the_test_explorer[pytest]` on Windows.
