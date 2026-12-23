@@ -177,10 +177,12 @@ module.exports = {
     const uri = editor.document.uri;
     if (discovered) await knownTests(tests => tests.some(t => t.label === discovered), 60000);
     vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line - 1, 0)))]);
+    const refused = []; // what the adapter failed, with its reason
     const stopped = new Promise(resolve => {
       const reg = vscode.debug.registerDebugAdapterTrackerFactory('*', {
         createDebugAdapterTracker: session => ({
           onDidSendMessage: m => {
+            if (m.type === 'response' && !m.success) refused.push(`${m.command}: ${m.message} ${JSON.stringify(m.body ?? null)}`);
             if (m.type === 'event' && m.event === 'stopped') { reg.dispose(); resolve({ session, reason: m.body.reason, threadId: m.body.threadId }); }
           },
         }),
@@ -203,7 +205,7 @@ module.exports = {
     }
     started.then(() => {}, () => {});
     const hit = await Promise.race([stopped, sleep(capMs).then(() => null)]);
-    if (!hit) return { started: true, stopped: false };
+    if (!hit) return { started: true, stopped: false, refused };
     const ms = Date.now() - asked;
     let frameLine = null;
     try {
@@ -322,8 +324,13 @@ module.exports = {
     watch.dispose();
     const formatOff = { text: document.getText(), changedAfter: Boolean(changedAfter), saved: saved() };
 
-    for (const tool of early.state().tools) await set(tool, false);
-    const allOff = await until(() => early.state()?.indicator === '$(circle-slash) all off' && early.state(), 20000, 20);
+    // A linter may report for the first time only now: it is switched off with the others.
+    await until(async () => {
+      const { tools, off, indicator } = early.state();
+      for (const tool of tools) if (!off.includes(tool)) await set(tool, false);
+      return indicator === '$(circle-slash) all off';
+    }, 20000, 100);
+    const allOff = early.state();
 
     for (const tool of early.state().tools) await set(tool, true);
     await set('format', true);
