@@ -464,6 +464,9 @@ def _harmless(log: str, before: str, message: str, following: str) -> bool:
         # The host logs "read error" whenever a debug adapter's output closes before it let go of the ended session
         # (extHostDebugService's ExecutableDebugAdapter): both orders are normal once the session is over.
         or (message == "Error: read error" and "LLDB-DAP" in log and "exited with code" in before + following)
+        # cargo's last progress line (EXPECTED_ERRORS), which Windows hands over in two pieces.
+        or ("rust-analyzer" in log and message.strip() == "Finished")
+        or ("rust-analyzer" in log and message.startswith("`test` profile") and "Finished" in before)
         # Biome's servers share a daemon that quits with its last client: a window reloaded right then connects to it as
         # it goes away (-32097, connection disposed), and its client starts again 0.2 s later.
         or (biome and message.startswith(BIOME_RECONNECTS) and "connection got disposed" in following)

@@ -257,7 +257,7 @@ def test_rscode_refuses_a_debug_session_without_a_folder(bare: SharedWindow) -> 
     assert isinstance(control, dict)
     assert control["stopped"], "the control: the same session given the folder"
     without = bare.run("debug", args | {"noFolder": True, "capMs": 1000 + 3 * control["ms"]}, 120)
-    assert without.result["result"] == {"started": True, "stopped": False}
+    assert without.result["result"] == {"started": True, "stopped": False, "refused": []}
 
 
 # ── The local model ─────────────────────────────────────────────────────────
