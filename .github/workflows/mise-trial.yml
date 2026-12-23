@@ -8,8 +8,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-latest, asset: linux-x64.tar.gz}
-          - {runner: ubuntu-24.04-arm, asset: linux-arm64.tar.gz}
           - {runner: windows-latest, asset: windows-x64.zip}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -20,7 +18,7 @@ jobs:
         with: {persist-credentials: false}
       - run: |
           gh release download v2026.12.15 -R jdx/mise -p "*-${{ matrix.asset }}" -D "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP"; case "${{ matrix.asset }}" in *.zip) unzip -q mise-*.zip;; *) tar xzf mise-*.tar.gz;; esac
+          cd "$RUNNER_TEMP"; case "${{ matrix.asset }}" in *.zip) /c/Windows/System32/tar.exe -xf mise-*.zip;; *) tar xzf mise-*.tar.gz;; esac
           echo "$RUNNER_TEMP/mise/bin" >> "$GITHUB_PATH"
       - run: |
           export MISE_DATA_DIR="$RUNNER_TEMP/data" MISE_CONFIG_DIR="$RUNNER_TEMP/config" MISE_YES=1
