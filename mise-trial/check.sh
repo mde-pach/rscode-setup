@@ -12,7 +12,7 @@ one uv  # pdm, poetry and hatch are installed with it
 grep -vx uv tools.txt | tr '\n' '\0' | xargs -0 -P 4 -I{} bash -c 'one "$1"' _ {}
 mise reshim
 shims="$MISE_DATA_DIR/shims"; command -v cygpath > /dev/null && shims="$(cygpath -u "$MISE_DATA_DIR")/shims"
-case "$(uname -s)" in MINGW*|MSYS*) bare="$shims:/usr/bin:/c/Windows/System32";; *) bare="$shims:/usr/bin:/bin";; esac
+case "$(uname -s)" in MINGW*|MSYS*) bare="$shims:$(dirname "$(command -v mise)"):/usr/bin:/c/Windows/System32"  # its shims call mise.exe;; *) bare="$shims:/usr/bin:/bin";; esac
 run() { # name, command...
   local name=$1; shift
   a=$(mise exec -- "$@" 2>&1 < /dev/null) && ra=ok || ra="exit $?"
