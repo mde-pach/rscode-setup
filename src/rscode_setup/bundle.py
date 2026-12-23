@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
+from kixit.adapters.machine import find
+
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config"
 # Our own extensions, by the folder of their source.
@@ -38,9 +40,9 @@ def bundle(target: Path, version: str, bun: str) -> None:
 def pack_extension(source: Path, target: Path, bun: str) -> tuple[Path, str]:
     """One of our extensions with its dependencies in one file, built by Bun."""
     if (source / "bun.lock").exists():
-        subprocess.run([bun, "install", "--frozen-lockfile"], cwd=source, capture_output=True, check=True)
+        subprocess.run([bun, "install", "--frozen-lockfile"], cwd=source, stdout=subprocess.DEVNULL, check=True)
     build = [bun, "build", "src/extension.js", "--target=bun", "--format=cjs", "--external=vscode"]
-    code = subprocess.run(build, cwd=source, capture_output=True, check=True).stdout
+    code = subprocess.run(build, cwd=source, stdout=subprocess.PIPE, check=True).stdout
     manifest = json.loads((source / "package.json").read_text(encoding="utf-8"))
     files = {"package.json": (source / "package.json").read_bytes(), "dist/extension.js": code}
     return pack(manifest, files, target), manifest["version"]
@@ -88,7 +90,8 @@ def main() -> None:
     cmd.add_argument("folder", type=Path)
     cmd.add_argument("--version", default="checkout")
     args = parser.parse_args()
-    bun = shutil.which("bun")
+    editor = find().editor
+    bun = str(editor.bun) if editor else shutil.which("bun")
     if bun is None:
-        parser.error("bun builds the extensions, and isn't on PATH: https://bun.sh")
+        parser.error("bun builds the extensions: install rscode, which brings it, or bun itself (https://bun.sh)")
     bundle(args.folder, args.version, bun)

@@ -1,28 +1,33 @@
 # rscode-setup
 
-A reproducible [rscode](https://github.com/rokartur/rscode) setup for Python, TypeScript/JavaScript and Rust: pinned
-extensions, user settings that pick the right tool per project, on-demand local code completion, and a test suite
-that checks all of it inside the editor.
-
-This repository is where the setup is iterated on. It is meant to become a kixit recipe.
+A reproducible [rscode](https://github.com/rokartur/rscode) setup for Python, TypeScript/JavaScript and Rust on macOS,
+Linux and Windows: pinned extensions, the command-line tools they call, user settings that pick the right tool per
+project, on-demand local code completion, and a test suite that checks all of it inside the editor.
 
 ## Use it
 
 ```sh
-uv run rscode-setup apply
+uvx kixit rscode
 ```
 
-Quit rscode first. `apply` is idempotent: re-run it after pulling to update. It:
+[kixit](https://mde-pach.github.io/kixit/recipes/rscode/) shows what it would change, then installs this repository's
+latest release. Run it again to update.
 
-1. runs `brew bundle` (rscode, llama.cpp, shellcheck, shfmt, biome, tombi, sqruff);
-2. installs every extension of `config/extensions.json` at its pinned version, plus `devkit` from `extension/`;
-3. disables the per-folder extensions for the profile (devkit enables them where a folder needs them, see below);
-4. writes `config/settings.jsonc` into the user `settings.json`, keeping your other keys and deleting the keys listed
-   in `config/removed-settings.json`;
-5. downloads the three local models into the Hugging Face cache.
+This repository is where the setup is made and tested:
 
-Options: `--no-brew`, `--no-models`, `--user-data-dir DIR` (another profile, as the tests use),
-`--force-devkit`.
+| Where | What |
+|---|---|
+| `config/extensions.json` | extensions at their pinned version; the ones off until a project needs them; `retired`: the ones to uninstall |
+| `config/tools.toml` | command-line tools, installed by [mise](https://mise.jdx.dev) |
+| `config/settings.jsonc` | user settings (`${tombi}` and `${bun}` stand for paths of the machine) |
+| `config/setup.json` | the rscode release tested, settings an earlier version wrote, settings a system goes without |
+| `config/home/` | user-level configuration of the tools |
+| `extension*/` | our own extensions, for what no existing one does |
+
+To apply a checkout: `uv run rscode-setup bundle dist/setup`, then `uvx kixit rscode --from dist/setup`. Taking an
+extension out of the list leaves it installed on every machine that has it: move it to `retired`.
+
+To publish: `gh release create v1.2.3`. The workflow builds the bundle and adds it to the release.
 
 ## What you get
 
@@ -31,7 +36,7 @@ Options: `--no-brew`, `--no-models`, `--user-data-dir DIR` (another profile, as 
 | Python | ruff (lint, format, imports), ty (types), pytest, debugpy; the project's environment created and selected if missing (packages not installed) |
 | Rust | rust-analyzer with clippy on save (its safe fixes applied), rustfmt, lldb-dap |
 | JS / TS | tsrs (rscode's TypeScript 7 checker), Biome (lint, format); Prettier, oxc and ESLint only in folders that configure them |
-| Other | tombi (TOML), YAML with SchemaStore, GitHub Actions + actionlint + zizmor, rumdl (Markdown), typos, bash-ide + shellcheck, shfmt, sqruff, Docker + hadolint + dockerfmt, EditorConfig, Error Lens, Claude Code |
+| Other | tombi (TOML), YAML with SchemaStore, GitHub Actions + actionlint + zizmor, rumdl (Markdown), typos, bash-ide + shellcheck, shfmt, sqruff, Docker + hadolint + dockerfmt (not on Windows), EditorConfig, Error Lens, Claude Code |
 | Everywhere | Dependi (latest dependency versions), Coverage Gutters, Mermaid in the Markdown preview, SQLTools (PostgreSQL, MySQL, SQLite), GitHub pull requests (signed in through `gh`), Make targets in Run Task, lock files nested under their manifest |
 
 A project's own `.vscode/settings.json` overrides any of it.
@@ -94,8 +99,8 @@ Search has its own switch: "Use Exclude Settings and Ignore Files", next to "fil
 ### Run Task, debugging, coverage
 
 - **Run Task** lists package.json scripts, cargo commands, Make targets, just recipes and mise tasks.
-- **Debugging without launch.json**: Python's "Debug Python File", rust-analyzer's Debug lens (lldb-dap). Rust needs
-  macOS Developer Mode (`sudo DevToolsSecurity -enable`); debugging a test from the Test Explorer is blocked by the
+- **Debugging without launch.json**: Python's "Debug Python File", rust-analyzer's Debug lens (lldb-dap). on macOS, Rust
+  needs Developer Mode (`sudo DevToolsSecurity -enable`); debugging a test from the Test Explorer is blocked by the
   same rscode bug as running one.
 - **Coverage**: write a standard report and the gutters show it: `pytest --cov --cov-report=xml`,
   `cargo llvm-cov --lcov --output-path lcov.info`, `vitest run --coverage --coverage.reporter=lcov`. devkit starts
@@ -238,6 +243,9 @@ On a failed test in Test Results (its row's actions, or right-click):
   reads the code, edits it, runs the test, and goes on until the test passes. A notification shows what it does, and stops
   it. You then see the change as a diff: **Apply** writes it and runs the test again, **Discard** forgets it.
 
+On Linux the sandbox needs the packages `bubblewrap`, `socat` and `ripgrep`. Windows has none an ordinary user can set
+up, so the local model doesn't fix tests there: choose Claude.
+
 Pi works on a copy of the project, in a sandbox: it can only write to that copy, can't read your keys, and reaches
 nothing but this computer. Whether a fix works is decided by running the test as you wrote it, not by what the model says.
 It stops after `devkit.fixTest.minutes` (2). It works the same for pytest, vitest and Rust tests.
@@ -251,7 +259,11 @@ uv run pytest -m "not editor"   # static and install checks, seconds
 uv run pytest                   # everything, inside rscode
 ```
 
-**No window opens.** rscode has no headless mode on macOS, so the tests run a copy of the installed app
+They need rscode, [mise](https://mise.jdx.dev), [bun](https://bun.sh) and Rust; the tools come from a mise of the tests'
+own (`.cache/mise`). `.github/workflows/tests.yml` runs them on each system.
+
+**No window opens on macOS and Linux.** On Linux the tests have a display of their own (Xvfb); on Windows, windows show.
+rscode has no headless mode on macOS, so there the tests run a copy of the installed app
 (`.cache/headless`, remade when rscode updates) that loads a small library blocking "activate" and "show window"
 (`tests/headless_app.py`). The copy is re-signed locally and loses its quarantine mark; the installed app is untouched.
 

@@ -673,10 +673,12 @@ wheels = [
 name = "rscode-setup"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "kixit" },
+]
 
 [package.dev-dependencies]
 dev = [
-    { name = "kixit" },
     { name = "psutil", marker = "sys_platform == 'win32'" },
     { name = "pytest" },
     { name = "ruff" },
@@ -684,10 +686,10 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "kixit", git = "https://github.com/mde-pach/kixit?rev=a197cb0" }]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "kixit", git = "https://github.com/mde-pach/kixit?rev=a197cb0" },
     { name = "psutil", marker = "sys_platform == 'win32'", specifier = ">=7" },
     { name = "pytest", specifier = ">=9" },
     { name = "ruff", specifier = ">=0.14" },

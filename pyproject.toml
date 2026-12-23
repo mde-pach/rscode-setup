@@ -3,13 +3,13 @@ name = "rscode-setup"
 version = "0.1.0"
 description = "Reproducible rscode user setup: pinned extensions, tools and user settings, tested in the editor."
 requires-python = ">=3.14"
-dependencies = []
+dependencies = ["kixit"]
 
 [project.scripts]
 rscode-setup = "rscode_setup.bundle:main"
 
 [dependency-groups]
-dev = ["kixit", "psutil>=7; sys_platform == 'win32'", "pytest>=9", "ruff>=0.14", "ty>=0.0.1"]
+dev = ["psutil>=7; sys_platform == 'win32'", "pytest>=9", "ruff>=0.14", "ty>=0.0.1"]
 
 [build-system]
 requires = ["uv_build>=0.9,<1"]
