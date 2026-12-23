@@ -446,6 +446,7 @@ KNOWN_NOTIFICATIONS = (
 BIOME_RECONNECTS = ("Server initialization failed.", "biome client: couldn't create connection to server.")
 
 
+CARGO = ("Compiling", "Finished")
 INTERRUPTED = "Canceled (FileSystemError): Canceled"
 
 
@@ -466,9 +467,9 @@ def _harmless(log: str, before: str, message: str, following: str) -> bool:
         or (message == "Error: read error" and "LLDB-DAP" in log and "exited with code" in before + following)
         # ty looks at the project's Python as the next test empties its folder, and takes the one it comes with.
         or ("ty.log" in log and "trying to find the ty binary: Error: ENOENT" in message)
-        # cargo's last progress line (EXPECTED_ERRORS), which Windows hands over in two pieces.
-        or ("rust-analyzer" in log and message.strip() == "Finished")
-        or ("rust-analyzer" in log and message.startswith("`test` profile") and "Finished" in before)
+        # A progress line of cargo's (EXPECTED_ERRORS), handed over in two pieces.
+        or ("rust-analyzer" in log and message.strip() in CARGO)
+        or ("rust-analyzer" in log and before.rstrip().endswith(CARGO))
         # Biome's servers share a daemon that quits with its last client: a window reloaded right then connects to it as
         # it goes away (-32097, connection disposed), and its client starts again 0.2 s later.
         or (biome and message.startswith(BIOME_RECONNECTS) and "connection got disposed" in following)

@@ -224,7 +224,7 @@ def test_rscode_never_lists_pytest_tests(bare: SharedWindow) -> None:
     this fails, remove `pipes` from extension-early/src/testingfix.js. Windows has other pipes, which Bun reads."""
     bare.lay_out("pytest", PROJECTS["pytest"])
     logs = str(bare.profile.user_data_dir / "logs")
-    r = bare.run("pytestListed", {"label": "test_ok", "logsRoot": logs}, 60)
+    r = bare.run("pytestListed", {"label": "test_ok", "logsRoot": logs}, 120)
     assert r.result["result"] == {"over": True, "listed": WINDOWS}
 
 

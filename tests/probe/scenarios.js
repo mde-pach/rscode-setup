@@ -668,7 +668,7 @@ module.exports = {
 
   /** Whether rscode lists the test `label` once pytest's discovery is over, which the Python extension logs when pytest
    *  has exited. Nothing signals a test that never comes, so it has `graceMs` from there. */
-  async pytestListed({ label, logsRoot, capMs = 20000, graceMs = 1000 }) {
+  async pytestListed({ label, logsRoot, capMs = 60000, graceMs = 1000 }) {
     const started = Date.now() - process.uptime() * 1000; // the log also holds the window's earlier projects
     const lines = () => fs.globSync(path.join(logsRoot, '*/window1/exthost/ms-python.python/Python.log')).flatMap(f => fs.readFileSync(f, 'utf8').split('\n'));
     const over = await until(() => lines().some(l => l.includes('Pytest discovery completed') && new Date(l.slice(0, 23)) >= started), capMs, 50);

@@ -17,7 +17,7 @@ gh = "2.108.0"
 # The project's Python environment
 uv = "0.14.0"
 pdm = "2.30.0"
-poetry = "2.5.3"
+"pypi:poetry" = "2.5.3"  # through uv: mise's own way needs a Python on the machine
 hatch = "1.18.2"
 pixi = "0.87.0"
 # Task runners and per-folder environments: the extensions call them
