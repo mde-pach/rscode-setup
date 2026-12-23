@@ -22,8 +22,8 @@ const { spawn } = require('child_process');
 // Files that make a folder a Python project.
 const PROJECT_FILES = ['pyproject.toml', 'Pipfile', 'requirements.txt', 'setup.py', 'setup.cfg', 'environment.yml', 'environment.yaml', 'pixi.toml', 'hatch.toml'];
 
-// The interpreter of an environment in the project's folder.
-const IN_PROJECT = path.join('.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
+// An environment's interpreter, in the environment's folder.
+const PYTHON = path.join(...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
 
 function read(dir, name) {
   try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch { return null; }
@@ -77,7 +77,7 @@ async function create(tool, dir) {
     if (r.code !== 0) throw new Error(`${cmd} ${args.join(' ')}: ${(r.err || r.out).trim().split('\n').slice(-3).join(' ')}`);
     return r.out.trim();
   };
-  const local = path.join(dir, IN_PROJECT);
+  const local = path.join(dir, '.venv', PYTHON);
   switch (tool) {
     case 'uv':
       await must('uv', ['venv', '--quiet']);
@@ -101,6 +101,20 @@ async function create(tool, dir) {
   return null;
 }
 
+/** The interpreter of an environment the project already has, whatever made it, or null. The Python extension may not have
+ *  found it yet (a slow machine): creating one then would add a second, and pipenv would empty the one that is there. */
+async function existing(tool, dir) {
+  const names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name);
+  const local = ['.venv', ...names.filter(name => name !== '.venv').sort()]
+    .find(name => fs.existsSync(path.join(dir, name, 'pyvenv.cfg')) && fs.existsSync(path.join(dir, name, PYTHON)));
+  if (local) return path.join(dir, local, PYTHON);
+  const ask = { poetry: ['poetry', 'env', 'info', '--executable'], pipenv: ['pipenv', '--py'] }[tool];
+  if (!ask) return null;
+  const { code, out } = await run(ask[0], ask.slice(1), dir, tool === 'poetry' ? POETRY_ENV : {});
+  const python = out.trim();
+  return code === 0 && path.isAbsolute(python) && fs.existsSync(path.join(python, '..', '..', 'pyvenv.cfg')) ? python : null;
+}
+
 const MANUAL = {
   hatch: '`hatch env create`',
   conda: '`conda env create`',
@@ -119,11 +133,10 @@ async function ensure(folder, api, log) {
     vscode.window.showInformationMessage(`devkit: this ${tool} project has no environment. ${tool} creates it with its packages: run ${MANUAL[tool]}, then select it.`);
     return;
   }
-  // An in-project .venv the Python extension hasn't picked yet (it was just created, by another window or a tool).
-  const venv = path.join(dir, IN_PROJECT);
-  if ((tool === 'uv' || tool === 'pdm') && fs.existsSync(venv)) {
-    await api.environments.updateActiveEnvironmentPath(venv, folder.uri);
-    log(`${folder.name}: selected the existing ${venv}`);
+  const python = await existing(tool, dir);
+  if (python) {
+    await api.environments.updateActiveEnvironmentPath(python, folder.uri);
+    log(`${folder.name}: selected the existing ${python}`);
     return;
   }
   log(`${folder.name}: no environment (active: ${env?.executable?.uri?.fsPath || 'none'}), creating it with ${tool}`);

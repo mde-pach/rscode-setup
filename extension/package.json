@@ -3,7 +3,7 @@
   "displayName": "devkit",
   "description": "Personal editor glue: on-demand local code completion, and per-folder enabling of extensions that should only run where a project needs them.",
   "publisher": "mde-pach",
-  "version": "0.19.2",
+  "version": "0.19.3",
   "license": "MIT",
   "engines": {
     "vscode": "^1.90.0"
