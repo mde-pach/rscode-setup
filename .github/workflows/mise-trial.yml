@@ -8,7 +8,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: windows-2025, asset: windows-x64.zip}
           - {runner: ubuntu-24.04, asset: linux-x64.tar.gz}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
@@ -21,12 +20,11 @@ jobs:
           echo "$RUNNER_TEMP/mise/bin" >> "$GITHUB_PATH"
       - run: |
           export MISE_DATA_DIR="$RUNNER_TEMP/data" MISE_CONFIG_DIR="$RUNNER_TEMP/config" MISE_YES=1
-          mkdir -p "$MISE_CONFIG_DIR/conf.d"
-          printf '[tools]\n"conda:lldb" = "22.1.8"\nzizmor = "1.33.1"\n' > "$MISE_CONFIG_DIR/conf.d/kixit.toml"
-          time mise install 2>&1 | tail -30
-          ls "$MISE_DATA_DIR/shims" | head -40
-          root=$(mise where conda:lldb); du -sh "$root"; find "$root" -name "lldb-dap*" | head
-          export PATH="$MISE_DATA_DIR/shims:$PATH"
-          command -v lldb-dap; lldb-dap --version; echo "dap exit $?"
-          mkdir t && cd t && printf 'fn main() {\n    let a = 1;\n    println!("{a}");\n}\n' > m.rs && rustc -g m.rs
-          lldb -b -o "b m.rs:3" -o run -o "p a" -o c ./m* 2>&1 | tail -30
+          for v in 21.1.8 20.1.8; do
+            echo "##### $v"; mise install "conda:lldb@$v" 2>&1 | grep -E "ERROR|failed|installed" | cut -c1-600
+            root=$(mise where "conda:lldb@$v") || continue
+            du -sh "$root"; find "$root" -name "lldb-dap*"; ls "$root/.mise-bins" | head -30
+            mise exec "conda:lldb@$v" -- lldb-dap --version
+            mkdir -p t && printf 'fn main() {\n    let a = 1;\n    println!("{a}");\n}\n' > t/m.rs && (cd t && rustc -g m.rs)
+            mise exec "conda:lldb@$v" -- lldb -b -o "b m.rs:3" -o run -o "p a" -o c t/m 2>&1 | tail -20
+          done
