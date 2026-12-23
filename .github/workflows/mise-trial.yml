@@ -1,30 +1,32 @@
-# Throwaway: can mise install and run every command-line tool of the setup on Linux and Windows?
+# Throwaway: does mise install lldb-dap from conda-forge, and does it run through its shim?
 name: mise-trial
 on: {push: {branches: [mise-trial]}}
 permissions: {contents: read}
 jobs:
-  tools:
+  lldb:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {runner: windows-latest, asset: windows-x64.zip}
+          - {runner: windows-2025, asset: windows-x64.zip}
+          - {runner: ubuntu-24.04, asset: linux-x64.tar.gz}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 12
     defaults: {run: {shell: bash}}
     env: {GH_TOKEN: "${{ github.token }}", GITHUB_TOKEN: "${{ github.token }}"}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: {persist-credentials: false}
       - run: |
           gh release download v2026.12.15 -R jdx/mise -p "*-${{ matrix.asset }}" -D "$RUNNER_TEMP"
           cd "$RUNNER_TEMP"; case "${{ matrix.asset }}" in *.zip) /c/Windows/System32/tar.exe -xf mise-*.zip;; *) tar xzf mise-*.tar.gz;; esac
           echo "$RUNNER_TEMP/mise/bin" >> "$GITHUB_PATH"
       - run: |
           export MISE_DATA_DIR="$RUNNER_TEMP/data" MISE_CONFIG_DIR="$RUNNER_TEMP/config" MISE_YES=1
-          mise --version; bash check.sh
-          tail -n 15 logs/*.txt | cut -c1-300 > all-logs.txt
-        working-directory: mise-trial
-      - run: cat all-logs.txt
-        if: always()
-        working-directory: mise-trial
+          mkdir -p "$MISE_CONFIG_DIR/conf.d"
+          printf '[tools]\n"conda:lldb" = "22.1.8"\nzizmor = "1.33.1"\n' > "$MISE_CONFIG_DIR/conf.d/kixit.toml"
+          time mise install 2>&1 | tail -30
+          ls "$MISE_DATA_DIR/shims" | head -40
+          root=$(mise where conda:lldb); du -sh "$root"; find "$root" -name "lldb-dap*" | head
+          export PATH="$MISE_DATA_DIR/shims:$PATH"
+          command -v lldb-dap; lldb-dap --version; echo "dap exit $?"
+          mkdir t && cd t && printf 'fn main() {\n    let a = 1;\n    println!("{a}");\n}\n' > m.rs && rustc -g m.rs
+          lldb -b -o "b m.rs:3" -o run -o "p a" -o c ./m* 2>&1 | tail -30
