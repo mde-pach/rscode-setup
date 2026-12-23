@@ -63,3 +63,47 @@ def test_a_debugger_that_closes_after_its_session_is_not_an_error(log: tuple[str
 
 def test_a_debugger_that_dies_during_its_session_is_an_error() -> None:
     assert len(unexpected_errors("LLDB-DAP.log", f"[info] Starting debug session\n{CLOSED}")) == 1
+
+
+# What the Python extension does on Windows: a server, whose reader takes a turn for each message, and goes at the close.
+PIPE_SERVER = """
+const { EventEmitter } = require('events');
+const [source, held, name, count] = process.argv.slice(1);
+const net = { createServer: listener => ({ listen() {}, connect: socket => listener(socket) }) };
+if (held === 'true') require(source).serverPipes(net);
+const got = [];
+let reading = true, closed = false;
+const queue = [];
+const next = () => { if (queue.length) { const m = queue.shift(); if (reading) got.push(m); setImmediate(next); } };
+const server = net.createServer(socket => {
+  socket.on('data', data => {
+    queue.push(...String(data).split('content-length: ').slice(1));
+    setImmediate(next);
+  });
+  socket.on('close', () => { closed = true; reading = false; });
+});
+server.listen(name);
+const socket = new EventEmitter();
+server.connect(socket);
+socket.emit('data', Buffer.from(Array.from({ length: Number(count) }, (_, i) => 'content-length: ' + i).join('')));
+socket.emit('end');
+socket.emit('close', false);
+setTimeout(() => console.log(JSON.stringify({ got: got.length, closed })), 300);
+"""
+DISCOVERY = r"\\.\pipe\python-test-discovery-6ab741"
+
+
+@pytest.mark.parametrize(
+    ("held", "name", "count", "got"),
+    [
+        (False, DISCOVERY, 1, 0),  # the bug: a list that never arrives
+        (True, DISCOVERY, 1, 1),
+        (True, r"\\.\pipe\python-test-results-bf1e79", 3000, 3000),
+        (True, r"\\.\pipe\another", 1, 0),  # other pipes are left alone
+    ],
+)
+def test_a_pipe_closes_once_its_messages_are_read(*, held: bool, name: str, count: int, got: int) -> None:
+    source = Path(__file__).parent.parent / "extension-early" / "src" / "testingfix.js"
+    command = [BUN, "-e", PIPE_SERVER, str(source), json.dumps(held), name, str(count)]
+    out = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert json.loads(out.stdout or "null") == {"got": got, "closed": True}, out.stderr

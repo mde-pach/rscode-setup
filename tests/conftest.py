@@ -464,6 +464,8 @@ def _harmless(log: str, before: str, message: str, following: str) -> bool:
         # The host logs "read error" whenever a debug adapter's output closes before it let go of the ended session
         # (extHostDebugService's ExecutableDebugAdapter): both orders are normal once the session is over.
         or (message == "Error: read error" and "LLDB-DAP" in log and "exited with code" in before + following)
+        # ty looks at the project's Python as the next test empties its folder, and takes the one it comes with.
+        or ("ty.log" in log and "trying to find the ty binary: Error: ENOENT" in message)
         # cargo's last progress line (EXPECTED_ERRORS), which Windows hands over in two pieces.
         or ("rust-analyzer" in log and message.strip() == "Finished")
         or ("rust-analyzer" in log and message.startswith("`test` profile") and "Finished" in before)
@@ -554,7 +556,8 @@ def editor(shared_window: SharedWindow) -> Callable[..., Run]:
         if quits:
             r.leftovers = shared_window.quit()
         assert r.result.get("ok"), r.result.get("error")
-        assert not check or r.problems() == [], "errors logged or shown as notifications during the run"
+        seen = f"errors logged or shown as notifications during the run, which returned {r.result.get('result')}"
+        assert not check or r.problems() == [], seen
         payload = r.result["result"]
         assert isinstance(payload, dict)
         r.result = payload

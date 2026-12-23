@@ -161,7 +161,11 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
   pull request for it: oven-sh/bun#51346, "read a pipe descriptor that new net.Socket({ fd }) adopts" (2026-12-19).
 - **State of the fix (2026-12-21):** open, automated checks green, confirmed on macOS arm64 and Linux by the reporter of the
   issue it fixes (oven-sh/bun#51273), waiting for a maintainer's review. rscode must then ship that Bun.
-- **Workaround:** `extension-early/src/testingfix.js` (`pipes`).
+- **On Windows (2026-12-23):** another cause for the same effect, on some runs only. There the extension serves the pipe
+  (`net.createServer`). Bun emits `close` right after the last data; the extension then drops its reader, which takes a
+  turn of the event loop for each message, and loses those it still held. Recorded: a close 2 ms after the data lost the
+  project's tests, one 24 ms after didn't. A run's results are read the same way.
+- **Workaround:** `extension-early/src/testingfix.js` (`pipes`; on Windows, `serverPipes` holds the close back).
 - **Tracked by:** `test_rscode_never_lists_pytest_tests`. It fails once rscode is fixed.
 
 ## 13. Extensions can't sign in (by rscode's choice)
@@ -277,6 +281,18 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
 - **Workaround:** `extension-early/src/ownpackages.js` refuses the lookup when no `node_modules` has the package.
 - **Fix in rscode:** start the extension host with `--no-install`.
 - **Tracked by:** `tests/test_ownpackages.py`.
+
+## 22. On Windows, a folder's settings aren't given as the folder's
+
+- **What happens:** `getConfiguration(section, uri).inspect(key).workspaceFolderValue` is `undefined` for a setting that is
+  in the open folder's `.vscode/settings.json`. `get(key)` answers right, and so does `workspaceValue`. On macOS and Linux
+  `workspaceFolderValue` is there too.
+- **Proof (2026-12-23, 1.151.0.5):** read right after each `update(…, WorkspaceFolder)`, next to the file's own text: the
+  file has the value, `workspaceFolderValue` never does.
+- **Effect:** an extension that adds to a folder's setting starts from nothing, and drops what was there. devkit did: of
+  the linters switched off for a language, only the last stayed off.
+- **Workaround:** `extension-early/src/toggles.js` (`ofFolder`) reads `workspaceValue` when no .code-workspace is open.
+- **Tests:** `test_format_and_each_linter_switch_off_per_project_and_language` on Windows.
 
 # Extension issues (not rscode)
 

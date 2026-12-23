@@ -54,6 +54,12 @@ function apiOf(extension) {
   return require('module')._load('vscode', { filename: path.join(extension.extensionPath, 'package.json') }, false);
 }
 
+/** A setting's value in the folder's own .vscode/settings.json. On Windows rscode only gives it as the workspace's, which is
+ *  the same file unless a .code-workspace is open (docs/rscode-issues.md #22). */
+function ofFolder(vscode, set) {
+  return set?.workspaceFolderValue ?? (vscode.workspace.workspaceFile ? undefined : set?.workspaceValue);
+}
+
 /** A file's language from the languages the extensions declare (most files with problems aren't open). */
 function languageTable(vscode) {
   const byName = new Map();
@@ -142,7 +148,7 @@ exports.register = (ctx, vscode) => {
       }
     } else {
       const config = vscode.workspace.getConfiguration('devkit', s.document.uri);
-      const current = config.inspect(SETTING)?.workspaceFolderValue ?? {};
+      const current = ofFolder(vscode, config.inspect(SETTING)) ?? {};
       const list = new Set(current[s.language] ?? []);
       if (on) list.delete(what); else list.add(what);
       const next = { ...current, [s.language]: [...list].sort() };
@@ -184,3 +190,4 @@ exports.register = (ctx, vscode) => {
   refresh();
   return { state: () => { const s = state(); return s && { language: s.language, tools: s.tools, off: s.off, format: s.format, status: status.text, indicator: indicator.text, shown: indicator._visible === true }; } };
 };
+exports.ofFolder = ofFolder;

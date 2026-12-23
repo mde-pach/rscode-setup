@@ -4,6 +4,7 @@
 //
 // FIXME(docs/rscode-issues.md #12): Bun never reads a pipe adopted with `new net.Socket({ fd })`, which is how the Python
 // extension gets pytest's answers. Drop `pipes` once rscode ships a Bun with oven-sh/bun#51346.
+// On Windows, where that is a pipe server, Bun closes it too early: drop `serverPipes` once it doesn't (same entry).
 // FIXME(docs/rscode-issues.md #2): rscode never runs a test profile that has a tag. Drop `tags` once it does.
 const fs = require('fs');
 const net = require('net');
@@ -67,6 +68,40 @@ function pipes() {
   return () => { net.Socket = Socket; };
 }
 
+const TEST_PIPE = /python-test-[^\\/]*$/;
+
+/** On Windows the Python extension reads pytest's answers from a pipe server instead. Bun says the pipe closed right after
+ *  its last data, in the same turn; the extension then drops its reader, which takes a turn (`setImmediate`) for each
+ *  message: what it hadn't handled yet is lost, a project's tests or a run's results. So the close waits for them. */
+function serverPipes(server = net) {
+  const { createServer } = server;
+  server.createServer = (...args) => {
+    const connected = args.findIndex(a => typeof a === 'function');
+    let name = '';
+    if (connected >= 0) {
+      const listener = args[connected];
+      args[connected] = socket => { if (TEST_PIPE.test(name)) holdClose(socket); listener(socket); };
+    }
+    const made = createServer.apply(server, args);
+    const { listen } = made;
+    made.listen = (...to) => { name = String(to[0]?.path ?? to[0]); return listen.apply(made, to); };
+    return made;
+  };
+  return () => { server.createServer = createServer; };
+}
+
+function holdClose(socket) {
+  const { emit } = socket;
+  let turns = 10;
+  socket.emit = (event, ...args) => {
+    if (event === 'data') turns += 2 * (String(args[0]).match(/content-length:/gi)?.length ?? 0);
+    if (event !== 'close') return emit.call(socket, event, ...args);
+    const wait = () => { if (turns-- > 0) setImmediate(wait); else emit.call(socket, event, ...args); };
+    wait();
+    return true;
+  };
+}
+
 /** Hides a profile's tag from rscode, which then lets it run any test of its controller, and does here what the tag is
  *  for: tests this profile isn't for (another package's, in a vitest monorepo) go to the profile of theirs. */
 function untag(profile, siblings, TestRunRequest, own) {
@@ -128,6 +163,8 @@ function tags(vscode, log) {
 
 exports.register = (ctx, vscode, log) => {
   ctx.subscriptions.push({ dispose: pipes() });
+  if (process.platform === 'win32') ctx.subscriptions.push({ dispose: serverPipes() });
   tags(vscode, log);
 };
 exports.PipeReader = PipeReader;
+exports.serverPipes = serverPipes;
