@@ -344,3 +344,13 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
 - **Workaround:** `extension-early/src/statusitems.js` gives it the active editor once, as if just chosen, so its own
   check hides the item.
 - **Tracked by:** `test_status_items_show_where_they_mean_something`.
+
+## E9. On Windows, mkhl.direnv 0.17.0 never sees that an .envrc was allowed
+
+- **What happens:** direnv is allowed, from a terminal or with the notification's own "Allow", and the extension goes on
+  saying that the .envrc is blocked.
+- **Cause (read in both sources):** direnv 2.38.2 records the allowed path with symbolic links resolved, which writes the
+  drive `C:`, and looks it up under the folder it runs in as it is given. The extension starts it in the workspace's
+  `fsPath`, where editors write the drive `c:`.
+- **Workaround:** `extension-early/src/drivecase.js` starts direnv in `C:`.
+- **Tests:** `tests/test_drivecase.py`, and `test_direnv_applies_an_envrc_the_user_allowed` on Windows.

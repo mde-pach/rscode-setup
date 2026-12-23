@@ -688,7 +688,13 @@ module.exports = {
     const controllers = own.map(id => add(id, id === 'tagged' ? new vscode.TestTag('probe') : undefined));
     // The host sends new tests in batches: running before rscode has them runs nothing.
     await knownTests(tests => own.every(id => tests.some(t => t.label === id)));
-    const ran = async command => leaves((await completedRun(command, capMs)).results).map(t => t.label);
+    // Nor does it know their profiles at the same time: a run that ran nothing is asked for again.
+    const ran = async command => {
+      const labels = async () => leaves((await completedRun(command, capMs)).results).map(t => t.label);
+      let last = [];
+      await until(async () => { last = await labels(); return last.length; }, capMs);
+      return last;
+    };
     const out = { run: await ran('testing.runAll'), debug: await ran('testing.debugAll') };
     for (const c of controllers) c.dispose();
     return out;

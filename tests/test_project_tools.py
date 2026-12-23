@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 from conftest import Run
 from projects import copy, setup, user_env
-from setup import WINDOWS
 
 pytestmark = pytest.mark.editor
 
@@ -68,6 +67,7 @@ def test_ty_reports_no_errors_where_the_project_chose_mypy(checked: Run) -> None
 
 def test_a_tool_the_project_dropped_is_switched_off_again(live: Callable, workspace: Make) -> None:
     root = workspace("py-mypy")
+    setup(root, "uv", "venv", "--quiet", "--python", "3.13")  # on 3.15 the extension crashes: docs/rscode-issues.md E1
     assert live(root, (MYPY,), ("a.py",)).result["active"][MYPY]
     text = (root / "pyproject.toml").read_text()
     (root / "pyproject.toml").write_text(text[: text.index("[tool.mypy]")])
@@ -195,12 +195,6 @@ def _direnv_allowed(folder: Path) -> str:
     return next(line.rsplit(" ", 1)[1] for line in out.stdout.splitlines() if line.startswith("Found RC allowed"))
 
 
-def _envrc(folder: Path) -> str:
-    """As rscode names it: direnv allows a path as it is written, and rscode writes a Windows drive in lower case."""
-    path = str(folder.resolve() / ".envrc")
-    return path[0].lower() + path[1:] if WINDOWS else path
-
-
 TERMINAL = {"PROBE_TERMINAL_ENV": "GREETING,FROM_DIRENV"}  # set by mise.toml, by .envrc
 
 
@@ -211,7 +205,7 @@ def allowed(live: Callable, tmp_path_factory: pytest.TempPathFactory) -> Iterato
     for fixture in ("tasks", "astro-site", "mise-env", "direnv"):
         copy(fixture, root)
     setup(root, "mise", "trust", "--quiet")
-    setup(root, "direnv", "allow", _envrc(root))
+    setup(root, "direnv", "allow", str(root / ".envrc"))
     try:
         # direnv's own prompt (direnv.restart.automatic is off by default): other extensions see the .envrc variables
         # once restarted.
@@ -221,7 +215,7 @@ def allowed(live: Callable, tmp_path_factory: pytest.TempPathFactory) -> Iterato
         yield live(root, watch, files, sources=("ts",), tasks=True, env=TERMINAL, expected_notifications=(restart,))
     finally:
         setup(root, "mise", "trust", "--untrust", "--quiet")
-        setup(root, "direnv", "deny", _envrc(root))
+        setup(root, "direnv", "deny", str(root / ".envrc"))
 
 
 def test_mise_tasks_and_env_apply_where_the_user_trusted_mise(allowed: Run) -> None:
