@@ -9,7 +9,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from rscode_setup.platforms import MACOS, WINDOWS
+from setup import MACOS, WINDOWS
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

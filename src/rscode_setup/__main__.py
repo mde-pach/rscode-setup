@@ -1,3 +1,3 @@
-from rscode_setup.cli import main
+from rscode_setup.bundle import main
 
 main()

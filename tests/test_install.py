@@ -1,25 +1,21 @@
-"""`apply` on an isolated profile: what lands on disk."""
+"""The recipe on an isolated profile: what lands on disk."""
 
 import json
 import re
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
 from conftest import CONFIG_HOME
+from kixit.adapters.rscode import read_disabled
+from setup import Profile, Setup, pins
 
-from rscode_setup.cli import CONFIG, apply
-from rscode_setup.extensions import OWN, installed
-from rscode_setup.platforms import MACOS, WINDOWS, shim
-from rscode_setup.profile import Profile, load_jsonc, read_disabled
+from rscode_setup.bundle import CONFIG
 
 
-def test_every_pinned_extension_is_installed_at_its_version(profile: Profile, config: tuple) -> None:
-    pins, folder, _, _ = config
-    have = installed(profile)
-    assert {k.lower(): v for k, v in {**pins, **folder}.items()}.items() <= have.items()
-    assert OWN.keys() <= have.keys()
+def test_every_extension_is_installed_at_its_version(applied: Setup) -> None:
+    own = {name: extension.version for name, extension in applied.bundle.own.items()}
+    assert applied.extensions() == {**pins().everywhere, **pins().per_folder, **own}
 
 
 def _manifest(profile: Profile, ext: str) -> dict:
@@ -27,21 +23,19 @@ def _manifest(profile: Profile, ext: str) -> dict:
     return json.loads((folder / "package.json").read_text())
 
 
-def test_no_global_extension_ships_a_typescript_server_plugin(profile: Profile, config: tuple) -> None:
+def test_no_global_extension_ships_a_typescript_server_plugin(profile: Profile) -> None:
     """One enabled TS server plugin anywhere makes rscode use tsserver instead of tsrs in every project."""
-    pins, folder, _, _ = config
     plugins = {
         ext
-        for ext in {**pins, **folder}
+        for ext in {**pins().everywhere, **pins().per_folder}
         if _manifest(profile, ext).get("contributes", {}).get("typescriptServerPlugins")
     }
     assert plugins
-    assert plugins <= set(folder)
+    assert plugins <= set(pins().per_folder)
 
 
-def test_per_folder_extensions_are_disabled_for_the_profile(profile: Profile, config: tuple) -> None:
-    _, folder, _, _ = config
-    assert set(folder) <= set(read_disabled(profile.state_db))
+def test_per_folder_extensions_are_disabled_for_the_profile(profile: Profile) -> None:
+    assert set(pins().per_folder) <= set(read_disabled(profile.state_db))
 
 
 def test_the_python_environments_extension_stays_disabled(profile: Profile) -> None:
@@ -49,20 +43,19 @@ def test_the_python_environments_extension_stays_disabled(profile: Profile) -> N
     assert "ms-python.vscode-python-envs" in read_disabled(profile.state_db)
 
 
-def test_settings_are_written_and_user_keys_survive(profile: Profile, config: tuple) -> None:
-    _, _, settings, _ = config
-    current = load_jsonc(profile.settings.read_text())
-    current["workbench.colorTheme"] = "Mine"
-    profile.settings.write_text(json.dumps(current))
-    apply(profile, tools=False, config_home=CONFIG_HOME)
-    after = load_jsonc(profile.settings.read_text())
+def test_settings_are_written_and_user_keys_survive(applied: Setup, profile: Profile) -> None:
+    current = json.loads(profile.settings.read_text(encoding="utf-8")) | {"workbench.colorTheme": "Mine"}
+    del current["editor.formatOnSave"]
+    profile.settings.write_text(json.dumps(current), encoding="utf-8")
+    assert applied.apply() == [str(profile.settings)]
+    after = json.loads(profile.settings.read_text(encoding="utf-8"))
     assert after["workbench.colorTheme"] == "Mine"
-    assert {k: after[k] for k in settings} == settings
+    assert after.items() >= applied.settings().items()
 
 
-def test_apply_is_idempotent(profile: Profile) -> None:
-    apply(profile, tools=False, config_home=CONFIG_HOME)
-    assert apply(profile, tools=False, config_home=CONFIG_HOME) == []
+def test_applying_again_changes_nothing(applied: Setup) -> None:
+    applied.apply()
+    assert applied.apply() == []
 
 
 @pytest.mark.usefixtures("profile")
@@ -70,21 +63,14 @@ def test_user_level_tool_config_is_written() -> None:
     assert (CONFIG_HOME / "ruff" / "ruff.toml").read_text() == (CONFIG / "home" / "ruff" / "ruff.toml").read_text()
 
 
-def _tools() -> list[str]:
-    tools = tomllib.loads((CONFIG / "tools.toml").read_text(encoding="utf-8"))["tools"]
-    system = "windows" if WINDOWS else "macos" if MACOS else "linux"
-    return [name for name, spec in tools.items() if isinstance(spec, str) or system in spec["os"]]
-
-
-@pytest.mark.usefixtures("profile")
-def test_tools_run_from_any_folder(tmp_path: Path) -> None:
+def test_tools_run_from_any_folder(applied: Setup, tmp_path: Path) -> None:
     """Extensions call these programs (shfmt, sqruff, biome…): a missing one fails silently, e.g. no formatting. Run
     from a folder of no project, by the shims an editor finds."""
     programs = {"llama.cpp": "llama-server", "github:taiki-e/cargo-llvm-cov": "cargo-llvm-cov llvm-cov"}
     failed: dict[str, str] = {}
-    for tool in _tools():
+    for tool in (t.name for t in applied.recipe.tools()):
         name, *args = programs.get(tool, tool.rpartition("/")[2]).split()
-        command = [str(shim(name)), *args, "--help" if name == "dockerfmt" else "--version"]
+        command = [applied.machine.shim(name), *args, "--help" if name == "dockerfmt" else "--version"]
         done = subprocess.run(command, cwd=tmp_path, check=False, capture_output=True, text=True, encoding="utf-8")
         if done.returncode:
             failed[tool] = done.stdout + done.stderr

@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import unexpected_errors
-
-from rscode_setup.extensions import BUN
+from setup import BUN
 
 SCRIPT = """
 const calls = [];

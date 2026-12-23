@@ -1,15 +1,15 @@
 [project]
 name = "rscode-setup"
 version = "0.1.0"
-description = "Reproducible rscode user setup: pinned extensions, user settings, local completion model."
+description = "Reproducible rscode user setup: pinned extensions, tools and user settings, tested in the editor."
 requires-python = ">=3.14"
 dependencies = []
 
 [project.scripts]
-rscode-setup = "rscode_setup.cli:main"
+rscode-setup = "rscode_setup.bundle:main"
 
 [dependency-groups]
-dev = ["psutil>=7; sys_platform == 'win32'", "pytest>=9", "ruff>=0.14", "ty>=0.0.1"]
+dev = ["kixit", "psutil>=7; sys_platform == 'win32'", "pytest>=9", "ruff>=0.14", "ty>=0.0.1"]
 
 [build-system]
 requires = ["uv_build>=0.9,<1"]
@@ -36,3 +36,6 @@ markers = [
 
 [tool.ty.src]
 exclude = ["tests/fixtures"]
+
+[tool.uv.sources]
+kixit = { git = "https://github.com/mde-pach/kixit", rev = "a197cb0" }

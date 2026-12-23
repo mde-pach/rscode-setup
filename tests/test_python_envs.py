@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pytest
 from conftest import user_env
-
-from rscode_setup.platforms import WINDOWS
+from setup import WINDOWS
 
 pytestmark = pytest.mark.editor
 

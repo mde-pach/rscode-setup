@@ -16,7 +16,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from rscode_setup.platforms import APP, MACOS, WINDOWS
+from setup import APP, MACOS, WINDOWS
 
 SOURCES = Path(__file__).parent / "headless"
 MARK = "RSCODE_HEADLESS_MARK"

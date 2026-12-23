@@ -5,8 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
-from rscode_setup.extensions import BUN
+from setup import BUN
 
 SCRIPT = """
 import { mock } from 'bun:test';

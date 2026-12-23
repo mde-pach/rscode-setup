@@ -1,7 +1,0 @@
-[
-  "prettier.requireConfig",
-  "oxc.requireConfig",
-  "ruff.configurationPreference",
-  "ruff.lint.extendSelect",
-  "coverage-gutters.watchOnActivate"
-]

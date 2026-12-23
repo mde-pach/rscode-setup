@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from rscode_setup.platforms import BUN, WINDOWS
+from setup import BUN, WINDOWS
 
 HEAD = "const fs = require('fs'); const { spawnSync } = require('child_process'); const args = process.argv.slice(2);\n"
 

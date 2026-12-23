@@ -6,8 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from rscode_setup.extensions import BUN
+from setup import BUN
 
 REPO = Path(__file__).parent.parent
 BIOME, RUFF, PRETTIER, BLACK = (

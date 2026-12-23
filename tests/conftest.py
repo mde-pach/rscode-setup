@@ -1,6 +1,5 @@
 import contextlib
 import json
-import os
 import re
 import shutil
 import sqlite3
@@ -13,12 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import headless_app
+import own_tools  # noqa: F401 -- first: the others find the tools it sets
 import pytest
 from projects import FIXTURES, PROJECTS, SQLTOOLS_HOME, user_env
-
-from rscode_setup.cli import apply, load_config
-from rscode_setup.platforms import MACOS, WINDOWS, mise
-from rscode_setup.profile import Profile
+from setup import MACOS, WINDOWS, Profile, Setup, build, pins
 
 REPO = Path(__file__).resolve().parents[1]
 CACHE = REPO / ".cache"
@@ -27,23 +24,9 @@ CONFIG_HOME = CACHE / "config"
 COMPLETION_MODEL = "ggml-org/Qwen2.5-Coder-1.5B-Q8_0-GGUF"  # devkit's default (extension/src/server.js)
 
 
-def _own_tools() -> None:
-    """The command-line tools of config/tools.toml from a mise of the tests' own, first on PATH: neither this machine's
-    tools nor its mise configuration take part."""
-    home, found = CACHE / "mise", mise()
-    if found is None:
-        pytest.exit("the tests need mise: https://mise.jdx.dev/installing-mise.html", 2)
-    folders = {"DATA": "data", "CONFIG": "config", "CACHE": "cache", "STATE": "state"}
-    os.environ.update({f"MISE_{name}_DIR": str(home / folder) for name, folder in folders.items()})
-    os.environ["PATH"] = os.pathsep.join([str(home / "data" / "shims"), str(Path(found).parent), os.environ["PATH"]])
-
-
-_own_tools()
-
-
 @pytest.fixture(scope="session")
-def profile() -> Profile:
-    """One isolated profile, kept between runs (apply is idempotent), with the devkit of this checkout."""
+def applied(tmp_path_factory: pytest.TempPathFactory) -> Setup:
+    """This checkout's setup on one isolated profile, kept between runs: only what changed is applied again."""
     p = Profile(CACHE / "profile", CACHE / "profile" / "extensions")
     # What rscode and devkit saved per folder: pytest reuses its folder names, and every run must be a first open.
     shutil.rmtree(p.user_data_dir / "User" / "workspaceStorage", ignore_errors=True)
@@ -51,13 +34,14 @@ def profile() -> Profile:
     if p.state_db.exists():
         with contextlib.closing(sqlite3.connect(p.state_db)) as db, db:
             db.execute("delete from ItemTable where key = 'ms-python.python'")
-    apply(p, tools=True, config_home=CONFIG_HOME)
-    return p
+    setup = Setup(build(tmp_path_factory.mktemp("setup") / "bundle"), p, CONFIG_HOME)
+    setup.apply()
+    return setup
 
 
 @pytest.fixture(scope="session")
-def config() -> tuple[dict[str, str], dict[str, str], dict[str, object], list[str]]:
-    return load_config()
+def profile(applied: Setup) -> Profile:
+    return Profile(applied.machine.data, applied.machine.extensions)
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
@@ -167,10 +151,9 @@ def _start(
 def _test_mode(disable: tuple[str, ...] = ()) -> list[str]:
     """Test mode keeps storage in memory, so the profile's disabled record is not read: disable the per-folder
     extensions as a real launch would find them."""
-    _, per_folder, _, _ = load_config()
     return [
         f"--extensionTestsPath={REPO / 'tests' / 'probe'}",
-        *(f"--disable-extension={ext}" for ext in (*per_folder, *disable)),
+        *(f"--disable-extension={ext}" for ext in (*pins().per_folder, *disable)),
     ]
 
 
@@ -332,7 +315,12 @@ class SharedWindow:
     def _write(self, job: dict[str, object]) -> None:
         whole = self.job.with_suffix(".tmp")
         whole.write_text(json.dumps(job))
-        whole.rename(self.job)
+        for _ in range(100):
+            with contextlib.suppress(PermissionError):  # Windows, while the window reads the previous one
+                whole.replace(self.job)
+                return
+            time.sleep(0.02)
+        whole.replace(self.job)
 
     def quit(self) -> list[str]:
         """Close the window; the processes it left behind."""

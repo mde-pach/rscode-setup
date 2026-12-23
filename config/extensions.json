@@ -61,5 +61,8 @@
   },
   "disabled": [
     "ms-python.vscode-python-envs"
+  ],
+  "retired": [
+    "mde-pach.devkit-testing"
   ]
 }

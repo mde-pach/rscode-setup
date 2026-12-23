@@ -1,0 +1,13 @@
+{
+  "rscode": "1.151.0.5",
+  "removedSettings": [
+    "prettier.requireConfig",
+    "oxc.requireConfig",
+    "ruff.configurationPreference",
+    "ruff.lint.extendSelect",
+    "coverage-gutters.watchOnActivate"
+  ],
+  "leftOutSettings": {
+    "windows": ["[dockerfile]", "customLocalFormatters.formatters"]
+  }
+}

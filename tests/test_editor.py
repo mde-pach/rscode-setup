@@ -12,11 +12,10 @@ from pathlib import Path
 import pytest
 from conftest import FIXTURES, SharedWindow, user_env
 from projects import PROJECTS
+from setup import APP_FILES, BUN, EXE, WINDOWS, Profile, Setup, pins
 from stand_in import stand_in
 
-from rscode_setup.extensions import OWN
-from rscode_setup.platforms import APP_FILES, BUN, EXE, WINDOWS
-from rscode_setup.profile import Profile
+from rscode_setup.bundle import OWN
 
 pytestmark = pytest.mark.editor
 
@@ -42,18 +41,19 @@ def _per_folder_keys(profile: Profile, per_folder: dict[str, str]) -> set[str]:
 
 
 def test_every_user_setting_is_known_to_rscode_and_applied(
-    editor: Callable, project: Make, config: tuple, profile: Profile
+    editor: Callable, project: Make, applied: Setup, profile: Profile
 ) -> None:
     """A key no core part or installed extension registers is a typo or belongs to a missing extension."""
-    _, per_folder, settings, _ = config
+    per_folder, settings = pins().per_folder, applied.settings()
     keys = [k for k in settings if not k.startswith("[")]
-    languages = {k[1:-1]: list(v) for k, v in settings.items() if k.startswith("[")}
+    by_language = {k[1:-1]: v for k, v in settings.items() if k.startswith("[") and isinstance(v, dict)}
+    languages = {language: list(v) for language, v in by_language.items()}
     r = editor(project("languages"), "settings", keys=keys, languageKeys=languages)
     unknown = [k for k, v in r.result["keys"].items() if not v["registered"]]
     assert [k for k in unknown if k not in _per_folder_keys(profile, per_folder)] == []
     assert {k: v["user"] for k, v in r.result["keys"].items()} == {k: settings[k] for k in keys}
     for lang in languages:
-        for key, value in settings[f"[{lang}]"].items():
+        for key, value in by_language[lang].items():
             assert r.result["languages"][lang][key]["value"] == value, (lang, key)
 
 
@@ -221,11 +221,11 @@ def bare(profile: Profile, tmp_path_factory: pytest.TempPathFactory) -> Iterator
 
 def test_rscode_never_lists_pytest_tests(bare: SharedWindow) -> None:
     """docs/rscode-issues.md #12: pytest collects the tests, but its answer never reaches the Python extension. Once
-    this fails, remove `pipes` from extension-early/src/testingfix.js."""
+    this fails, remove `pipes` from extension-early/src/testingfix.js. Windows has other pipes, which Bun reads."""
     bare.lay_out("pytest", PROJECTS["pytest"])
     logs = str(bare.profile.user_data_dir / "logs")
     r = bare.run("pytestListed", {"label": "test_ok", "logsRoot": logs}, 60)
-    assert r.result["result"] == {"over": True, "listed": False}
+    assert r.result["result"] == {"over": True, "listed": WINDOWS}
 
 
 def test_rscode_never_runs_a_tagged_test_profile(bare: SharedWindow) -> None:
