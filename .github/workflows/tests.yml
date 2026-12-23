@@ -23,6 +23,7 @@ jobs:
       matrix:
         system:
           - { name: linux, runner: ubuntu-24.04 }
+          - { name: windows, runner: windows-2025 }
         part:
           - { name: setup, args: "-m 'not editor'" }
           - { name: editor, args: tests/test_editor.py }
