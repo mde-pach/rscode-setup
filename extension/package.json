@@ -3,7 +3,7 @@
   "displayName": "devkit",
   "description": "Personal editor glue: on-demand local code completion, and per-folder enabling of extensions that should only run where a project needs them.",
   "publisher": "mde-pach",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "license": "MIT",
   "engines": {
     "vscode": "^1.90.0"
@@ -117,7 +117,7 @@
         "devkit.completion.server": {
           "type": "string",
           "default": "",
-          "description": "Path to llama-server. Empty: PATH, then /opt/homebrew/bin, then /usr/local/bin."
+          "description": "Path to llama-server. Empty: the one on PATH, else mise's, else one in /opt/homebrew/bin or /usr/local/bin."
         },
         "devkit.perFolder": {
           "type": "object",
