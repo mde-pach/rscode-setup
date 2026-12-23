@@ -429,9 +429,14 @@ EXPECTED_ERRORS = (
     "it is not trusted, run `mise trust` to enable it",
     # Biome lists its log folder before its first server has made it: the first time Biome runs on a machine.
     "Error reading the log directory/files",
+    # docs/rscode-issues.md E14: SQLTools asks for the state of a results panel that was closed.
+    "evaluating 'this.panel.title'",
     # The environment finder (PET) warns that it falls back to a slower lookup in the miniforge base env.
     "Unable to find conda package Python in",
 )
+
+
+TOO_LATE = "Cannot call write after a stream was destroyed"
 
 
 # (extension, text of the message) of a notification that is a known bug of the extension, not of the setup.
@@ -440,6 +445,9 @@ KNOWN_NOTIFICATIONS = (
     ("ms-python.python", "An Invalid Python interpreter is selected"),
     # E5: Biome's client met its shared daemon quitting, and reconnects by itself.
     ("biomejs.biome", "Pending response rejected since connection got disposed"),
+    # E13: ty restarted, and its previous server ended late. Were the new one the one that broke, its log would fail the
+    # test (unexpected_errors).
+    ("astral-sh.ty", TOO_LATE),
 )
 
 
@@ -489,9 +497,13 @@ def unexpected_errors(log: str, text: str) -> list[str]:
         return []
     found: list[str] = []
     lines = text.splitlines()
+    restarted = False
     for before, line, following in zip(["", *lines], lines, [*lines, ""][1:], strict=False):
         m = re.search(r"\[error\]\s*(\S.*)", line)
+        restarted = restarted or "Stopping server timed out" in line
         if not m or m[1].startswith(("at ", "}", "{", "-", "...", "^", "Require stack", "cause:", "code:")):
+            continue
+        if restarted and "ty Language Server" in log and TOO_LATE in m[1] + following:
             continue
         if not _harmless(log, before, m[1], following) and not any(e in m[1] for e in EXPECTED_ERRORS):
             found.append(f"{log}: {m[1][:200]}")

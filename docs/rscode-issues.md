@@ -398,3 +398,18 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
 - **Not known:** whether VS Code, which runs extensions on Node, gives both too.
 - **Workaround:** devkit joins the two before the debugger gets them (`extension/src/debugfix.js`).
 - **Tests:** `tests/test_debugfix.py`, and `test_a_test_stops_at_a_breakpoint_from_the_test_explorer[pytest]` on Windows.
+
+## E13. astral-sh.ty 2026.136.0 may show "connection to server is erroring" as a project opens
+
+- **Cause:** ty starts, then restarts as the Python extension finds the project's environment. Its client gives the
+  first server 2 s to end. One still busy starting ends later, and what it says then goes to a closed connection.
+- **Effect:** one message on a slow or busy machine (seen once, on GitHub's Linux). The second server is up by then and
+  checks the project.
+- **Setup:** nothing to do. The tests allow the message only after a server that ended late.
+
+## E14. mtxr.sqltools 0.28.6 logs an error when its results are closed early
+
+- **Cause:** it asks the results panel for its state for 2 s, then names the panel in the error it raises. A panel
+  closed meanwhile is gone: `undefined is not an object (evaluating 'this.panel.title')`.
+- **Effect:** a line in the log. The query's results are right.
+- **Setup:** nothing to do.
