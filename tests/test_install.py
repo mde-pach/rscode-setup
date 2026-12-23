@@ -63,6 +63,14 @@ def test_user_level_tool_config_is_written() -> None:
     assert (CONFIG_HOME / "ruff" / "ruff.toml").read_text() == (CONFIG / "home" / "ruff" / "ruff.toml").read_text()
 
 
+def test_tools_run_in_a_project_whose_mise_config_is_not_trusted(applied: Setup, tmp_path: Path) -> None:
+    """The editor opens such projects, and mise's shims refuse to run there by default."""
+    (tmp_path / "mise.toml").write_text('[env]\nGREETING = "hi"\n')
+    command = [applied.machine.shim("shfmt"), "--version"]
+    done = subprocess.run(command, cwd=tmp_path, check=False, capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr
+
+
 def test_tools_run_from_any_folder(applied: Setup, tmp_path: Path) -> None:
     """Extensions call these programs (shfmt, sqruff, biome…): a missing one fails silently, e.g. no formatting. Run
     from a folder of no project, by the shims an editor finds."""

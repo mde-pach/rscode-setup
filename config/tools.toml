@@ -30,3 +30,8 @@ pi = "1.11.0"
 # lldb-dap, which macOS has in Xcode. mise refuses conda-forge's 22.1.8 on Linux (a link out of the package).
 "conda:lldb" = { version = "21.1.8", os = ["linux", "windows"] }
 "github:taiki-e/cargo-llvm-cov" = "0.9.4"
+
+[settings.shims]
+# In a project whose mise.toml isn't trusted, the tools run without that file. By default they refuse to run, and an
+# editor has no terminal to ask in: no formatting, no linting. The file stays untrusted.
+untrusted_config = "skip"
