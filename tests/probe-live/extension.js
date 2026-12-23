@@ -6,8 +6,23 @@ const fs = require('fs');
 const path = require('path');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/** PROBE_ACCEPT: answers yes to devkit's own questions, as they show. Not with the "accept notification" command: it
+ * takes whichever is on top, rscode's own too, such as its offer to relaunch. */
+function acceptDevkit() {
+  const { extensionPath } = vscode.extensions.getExtension('mde-pach.devkit');
+  const { window } = require('module')._load('vscode', { filename: path.join(extensionPath, 'package.json') }, false);
+  for (const name of ['showInformationMessage', 'showWarningMessage']) {
+    const show = window[name];
+    window[name] = (message, ...items) => {
+      const answer = show(message, ...items);
+      return message.startsWith('This project') ? Promise.resolve(items[0]) : answer;
+    };
+  }
+}
+
 exports.activate = async ctx => {
   const out = process.env.PROBE_OUT;
+  if (process.env.PROBE_ACCEPT) acceptDevkit(); // before devkit has looked at the project
   const list = name => (process.env[name] || '').split(',').filter(Boolean);
   const loads = ctx.workspaceState.get('loads', 0) + 1;
   await ctx.workspaceState.update('loads', loads);
@@ -19,17 +34,7 @@ exports.activate = async ctx => {
   // devkit's exports say whether it reloads this window for the folder's tools; a reload ends this run.
   const devkit = await vscode.extensions.getExtension('mde-pach.devkit').activate();
   if (devkit.reload) return;
-  // PROBE_ACCEPT: answer yes to devkit's questions about the project's formatters, again until it has all its answers
-  // (a notification takes the answer only once rscode shows it).
-  if (process.env.PROBE_ACCEPT && devkit.asks) {
-    let state;
-    devkit.answered.then(s => { state = s; });
-    for (const end = Date.now() + 60000; !state && Date.now() < end;) {
-      await vscode.commands.executeCommand('notification.acceptPrimaryAction');
-      await sleep(50);
-    }
-    if (state?.reload) return;
-  }
+  if (process.env.PROBE_ACCEPT && devkit.asks && (await devkit.answered).reload) return;
   // PROBE_EXTENSION: activating a visible extension proves it loads in this folder (rather than waiting for its own
   // activation event).
   const active = {};

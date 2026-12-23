@@ -97,4 +97,6 @@ jobs:
           path: |
             .cache/*.app.log
             .cache/profile/logs
+            /tmp/pytest-of-runner/**/logs/**
+            ~/AppData/Local/Temp/pytest-of-*/**/logs/**
           if-no-files-found: ignore
