@@ -76,6 +76,7 @@ def test_tools_run_from_any_folder(applied: Setup, tmp_path: Path) -> None:
     from a folder of no project, by the shims an editor finds."""
     programs = {
         "llama.cpp": "llama-server",
+        "pypi:poetry": "poetry",
         "conda:lldb": "lldb-dap",
         "github:taiki-e/cargo-llvm-cov": "cargo-llvm-cov llvm-cov",
     }
