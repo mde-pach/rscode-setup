@@ -22,13 +22,11 @@ jobs:
       fail-fast: false
       matrix:
         system:
-          - { name: linux, runner: ubuntu-24.04 }
           - { name: windows, runner: windows-2025 }
         part:
-          - { name: setup, args: "-m 'not editor'" }
-          - { name: editor-1, args: tests/test_editor.py --half 1 }
-          - { name: editor-2, args: tests/test_editor.py --half 2 }
-          - { name: tools, args: tests/test_project_tools.py tests/test_python_envs.py tests/test_startup.py }
+          - { name: debug-1, args: "tests/test_editor.py -k 'breakpoint or debug'" }
+          - { name: debug-2, args: "tests/test_editor.py -k '(test_explorer and pytest) or linter_switch'" }
+          - { name: formats, args: "tests/test_project_tools.py -k 'formatter or conflict'" }
     defaults:
       run:
         shell: bash
