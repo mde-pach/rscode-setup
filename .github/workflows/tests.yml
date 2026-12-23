@@ -25,12 +25,12 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
       - uses: actions/download-artifact@v7
         with: { name: setup, path: setup }
-      - run: uv tool install --python 3.13 git+https://github.com/mde-pach/kixit@c41b83dfbd6ae5d08d911c3de5bfcfaf6aa97281
+      - run: uv tool install --python 3.13 git+https://github.com/mde-pach/kixit@4493c892c628b5d5bb4fe88b85863a032f964fca
       - name: without Git, rscode and mise
         run: |
           $tool = Join-Path (uv tool dir --bin) "kixit.exe"
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-          $env:PROGRAMFILES = "C:\nothing"
+          Rename-Item "C:\Program Files\Git" "not-git"  # Windows gives each program its own PROGRAMFILES: hiding it there did nothing
           if (Get-Command git, mise -ErrorAction SilentlyContinue) { throw "not bare" }
           & $tool rscode --from setup --no-github --dry-run
           & $tool rscode --from setup --no-github --yes
@@ -70,7 +70,7 @@ jobs:
           export SHELL=/bin/bash PATH=$HOME/.local/bin:$PATH
           curl -LsSf https://astral.sh/uv/install.sh | sh > /dev/null 2>&1
           for p in git mise rscode; do if command -v $p; then echo "has $p"; fi; done
-          uv tool install -q --python 3.13 "kixit @ https://github.com/mde-pach/kixit/archive/c41b83dfbd6ae5d08d911c3de5bfcfaf6aa97281.tar.gz"
+          uv tool install -q --python 3.13 "kixit @ https://github.com/mde-pach/kixit/archive/4493c892c628b5d5bb4fe88b85863a032f964fca.tar.gz"
           kixit rscode --from /setup --no-github --dry-run || true
           kixit rscode --from /setup --no-github --yes
           echo "=== a new shell"
