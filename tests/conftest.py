@@ -51,7 +51,7 @@ def profile() -> Profile:
     if p.state_db.exists():
         with contextlib.closing(sqlite3.connect(p.state_db)) as db, db:
             db.execute("delete from ItemTable where key = 'ms-python.python'")
-    apply(p, tools=True, config_home=CONFIG_HOME, force_devkit=True)
+    apply(p, tools=True, config_home=CONFIG_HOME)
     return p
 
 

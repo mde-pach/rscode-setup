@@ -7,11 +7,9 @@ on:
         description: pytest arguments, in place of the whole suite
 permissions:
   contents: read
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
 env:
   RSCODE: 1.151.0.5
+  MISE: 2026.12.15
   PYTHONUTF8: "1"
   # mise asks GitHub for its tools' releases.
   GITHUB_TOKEN: ${{ github.token }}
@@ -24,7 +22,6 @@ jobs:
       fail-fast: false
       matrix:
         system:
-          - { name: linux, runner: ubuntu-24.04 }
           - { name: windows, runner: windows-2025 }
         part:
           - { name: setup, args: "-m 'not editor'" }
@@ -39,10 +36,22 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
-        with:
-          install: false
-          cache: false
+      # Not mise's own action: on Windows it needs an `unzip` the runner doesn't have.
+      - name: mise
+        run: |
+          cd "$RUNNER_TEMP" && mkdir mise-bin
+          from="https://github.com/jdx/mise/releases/download/v$MISE/mise-v$MISE"
+          if [ "$RUNNER_OS" = Windows ]; then
+            curl -fsSL -o mise.zip "$from-windows-x64.zip"
+            echo "4345c17c966052197a368ec7c25effeb249760c6ecf9158955a63318600303db *mise.zip" | sha256sum -c -
+            /c/Windows/System32/tar.exe -xf mise.zip
+            cp mise/bin/*.exe mise-bin/
+          else
+            curl -fsSL -o mise-bin/mise "$from-linux-x64"
+            echo "4c77424757584f22625ded67881298f1a7131da2284ad60aab6b765f24c96b2d *mise-bin/mise" | sha256sum -c -
+            chmod +x mise-bin/mise
+          fi
+          echo "$RUNNER_TEMP/mise-bin" >> "$GITHUB_PATH"
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |

@@ -49,6 +49,14 @@ def uninstall(profile: Profile, ext: str) -> None:
     _cli(profile, "--uninstall-extension", ext)
 
 
+def same(profile: Profile, vsix: Path, folder: str) -> bool:
+    """Whether what is installed in `folder` is what the .vsix holds: a version of ours changes as we work on it."""
+    code = "dist/extension.js"
+    installed_code = profile.extensions_dir / folder / code
+    with zipfile.ZipFile(vsix) as z:
+        return installed_code.exists() and installed_code.read_bytes() == z.read(f"extension/{code}")
+
+
 def pack_devkit(source: Path, target: Path) -> tuple[Path, str]:
     """One of our extensions with its dependencies in one file, built by the Bun that ships with rscode."""
     if (source / "bun.lock").exists():

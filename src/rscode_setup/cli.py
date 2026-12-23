@@ -86,7 +86,7 @@ def write_home_files(config_home: Path) -> list[str]:
     return changes
 
 
-def install_extensions(profile: Profile, *, force_devkit: bool) -> list[str]:
+def install_extensions(profile: Profile) -> list[str]:
     """The pinned extensions, then ours."""
     changes: list[str] = []
     pins_global, pins_folder, _, _ = load_config()
@@ -101,7 +101,7 @@ def install_extensions(profile: Profile, *, force_devkit: bool) -> list[str]:
             changes.append(f"extension {ext} removed")
     for ext, folder in extensions.OWN.items():
         vsix, version = extensions.pack_devkit(ROOT / folder, ROOT / "dist")
-        if have.get(ext) != version or force_devkit:
+        if have.get(ext) != version or not extensions.same(profile, vsix, f"{ext}-{version}"):
             extensions.install(profile, str(vsix))
             changes.append(f"extension {ext} -> {version}")
     return changes
@@ -113,7 +113,6 @@ def apply(
     tools: bool,
     sign_in: bool = False,
     config_home: Path | None = None,
-    force_devkit: bool = False,
 ) -> list[str]:
     """Returns one line per change made."""
     changes: list[str] = []
@@ -132,7 +131,7 @@ def apply(
     if wanted != disabled and rscode_running(profile):
         msg = "quit rscode first: the running app would overwrite the list of disabled extensions"
         raise SystemExit(msg)
-    changes += install_extensions(profile, force_devkit=force_devkit)
+    changes += install_extensions(profile)
     if wanted != disabled:
         write_disabled(profile.state_db, wanted)
         changes.append(f"disabled: {', '.join(e for e in wanted if e not in disabled)}")
@@ -159,7 +158,6 @@ def main() -> None:
     cmd.add_argument("--config-home", type=Path, help="user-level tool config (default: $XDG_CONFIG_HOME or ~/.config)")
     cmd.add_argument("--no-tools", action="store_true", help="skip the command-line tools")
     cmd.add_argument("--no-github", action="store_true", help="skip the GitHub sign-in")
-    cmd.add_argument("--force-devkit", action="store_true", help="reinstall devkit even at the same version")
     args = parser.parse_args()
     profile = Profile(args.user_data_dir, args.extensions_dir or args.user_data_dir / "extensions")
     changes = apply(
@@ -167,6 +165,5 @@ def main() -> None:
         tools=not args.no_tools,
         sign_in=not args.no_github,
         config_home=args.config_home,
-        force_devkit=args.force_devkit,
     )
     print("\n".join(changes) if changes else "already up to date")
