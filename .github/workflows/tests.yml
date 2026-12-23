@@ -90,6 +90,11 @@ jobs:
           CHOSEN: ${{ inputs.args }}
           PART: ${{ matrix.part.args }}
         run: eval "uv run pytest -v -s --tb=short --durations=15 ${CHOSEN:-$PART}"
+      - name: the windows' logs, next to the others
+        if: failure()
+        run: |
+          mkdir -p .cache/window-logs
+          (cd /tmp && find pytest-of-* -path '*/logs/*' -name '*.log' -not -path '*current/*' -print0 | tar --null -cf - -T -) | tar -xf - -C .cache/window-logs
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -98,6 +103,5 @@ jobs:
           path: |
             .cache/*.app.log
             .cache/profile/logs
-            /tmp/pytest-of-runner/**/logs/**
-            ~/AppData/Local/Temp/pytest-of-*/**/logs/**
+            .cache/window-logs
           if-no-files-found: ignore

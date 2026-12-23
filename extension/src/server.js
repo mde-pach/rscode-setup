@@ -44,15 +44,31 @@ function freePort() {
   });
 }
 
-// Windows has no signal to end a program by, nor `sh`: rscode's Bun runs llama-server, and ends it with what it started
-// (mise's shim starts the real one) once its input closes: stop() closes it, and so does the end of the extension host.
+// Windows has no signal to end a program by, nor `sh`: rscode's Bun runs llama-server, in a job of its own. Windows ends all
+// of a job's programs with the last holder of it, which is that Bun: so whatever ends it, even killed, ends llama-server and
+// what is between them (mise's shim starts the real one). It ends once its input closes: stop() closes it, and so does the
+// end of the extension host.
 const WINDOWS_WATCHDOG = `
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
+const { dlopen, ptr } = require('bun:ffi');
+const { symbols: win } = dlopen('kernel32.dll', {
+  CreateJobObjectW: { args: ['ptr', 'ptr'], returns: 'ptr' },
+  SetInformationJobObject: { args: ['ptr', 'i32', 'ptr', 'u32'], returns: 'i32' },
+  GetCurrentProcess: { args: [], returns: 'ptr' },
+  AssignProcessToJobObject: { args: ['ptr', 'ptr'], returns: 'i32' },
+});
+const limits = new Uint8Array(144); // JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+new DataView(limits.buffer).setUint32(16, 0x2000, true); // LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+const job = win.CreateJobObjectW(null, null);
+if (!win.SetInformationJobObject(job, 9, ptr(limits), limits.length) || !win.AssignProcessToJobObject(job, win.GetCurrentProcess())) {
+  console.error('no job for llama-server: not started, as it could outlive the editor');
+  process.exit(1);
+}
 const [bin, ...args] = process.argv.slice(1);
 const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true });
 child.on('error', err => { console.error(String(err)); process.exit(1); });
 child.on('exit', code => process.exit(code ?? 1));
-process.stdin.resume().on('end', () => { spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }); process.exit(0); });
+process.stdin.resume().on('end', () => process.exit(0));
 `;
 
 class Server {

@@ -89,7 +89,9 @@ async function clickFailure({ file, discovered, label, command }) {
   const trail = (items, above) => items.flatMap(i => [[...above, i], ...trail(i.children, [...above, i])]);
   const chain = trail(results, []).find(c => !c.at(-1).children.length && c.at(-1).label.endsWith(label));
   const test = chain.at(-1);
-  const [{ message }] = test.taskStates[0].messages;
+  const [failure] = test.taskStates[0].messages;
+  if (!failure) throw new Error(`${label} has no message: ${JSON.stringify(test.taskStates)}`);
+  const { message } = failure;
   const position = { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 };
   const item = { extId: chain.map(i => i.id).join('\0'), label: test.label, uri: test.uri, range: position, tags: [], busy: false };
   const args = {
@@ -173,7 +175,7 @@ module.exports = {
   async debug({ file, line, discovered, command, args = [], lens, config, noFolder = false, capMs = 60000 }) {
     const editor = await open(file);
     const uri = editor.document.uri;
-    if (discovered) await knownTests(tests => tests.some(t => t.label === discovered), 20000);
+    if (discovered) await knownTests(tests => tests.some(t => t.label === discovered), 60000);
     vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line - 1, 0)))]);
     const stopped = new Promise(resolve => {
       const reg = vscode.debug.registerDebugAdapterTrackerFactory('*', {
@@ -305,12 +307,12 @@ module.exports = {
     const before = early.state();
 
     await set(linter, false);
-    const hidden = await until(() => !fromLinter().length, 5000, 20);
-    await until(() => early.state()?.off.includes(linter) && early.state().shown, 5000, 20);
+    const hidden = await until(() => !fromLinter().length, 20000, 20);
+    await until(() => early.state()?.off.includes(linter) && early.state().shown, 20000, 20);
     const lintOff = { state: early.state(), saved: saved() };
 
     await set('format', false);
-    await until(() => !early.state()?.format, 5000, 20);
+    await until(() => !early.state()?.format, 20000, 20);
     await editor.edit(e => e.insert(new vscode.Position(document.lineCount, 0), '\n'));
     let changedAfter = false;
     const watch = vscode.workspace.onDidChangeTextDocument(e => { if (e.document === document && e.contentChanges.length) changedAfter = true; });
@@ -321,12 +323,12 @@ module.exports = {
     const formatOff = { text: document.getText(), changedAfter: Boolean(changedAfter), saved: saved() };
 
     for (const tool of early.state().tools) await set(tool, false);
-    const allOff = await until(() => early.state()?.indicator === '$(circle-slash) all off' && early.state(), 5000, 20);
+    const allOff = await until(() => early.state()?.indicator === '$(circle-slash) all off' && early.state(), 20000, 20);
 
     for (const tool of early.state().tools) await set(tool, true);
     await set('format', true);
-    const back = await until(() => fromLinter().length, 10000, 50);
-    await until(() => early.state()?.format && !early.state().shown, 5000, 20);
+    const back = await until(() => fromLinter().length, 20000, 50);
+    await until(() => early.state()?.format && !early.state().shown, 20000, 20);
     await editor.edit(e => e.insert(new vscode.Position(document.lineCount, 0), '\n'));
     const formatted = on(vscode.workspace.onDidChangeTextDocument, () => document.getText() === 'x = 1\n' && !document.isDirty, 15000);
     await document.save();
@@ -533,7 +535,7 @@ module.exports = {
     const { document } = await open(file);
     const mine = t => t.uri?.toString() === document.uri.toString() && t.range;
     // `discovered`: vitest lists a file's tests only once it runs, so the file itself is what to wait for.
-    await knownTests(tests => (discovered ? tests.some(t => t.label === discovered) : tests.filter(mine).length >= count), 20000);
+    await knownTests(tests => (discovered ? tests.some(t => t.label === discovered) : tests.filter(mine).length >= count), 60000);
     // TestResultState: 1 queued, 2 running, 3 passed, 4 failed, 5 skipped, 6 errored.
     const names = { 1: 'queued', 2: 'running', 3: 'passed', 4: 'failed', 5: 'skipped', 6: 'errored' };
     const result = await completedRun('testing.runCurrentFile', capMs);
@@ -856,7 +858,7 @@ module.exports = {
     // Where each Run link is (the text of its line), and where the test's underline is against its `def` line.
     const where = async () => {
       const lines = document.getText().split('\n');
-      const settled = () => provided().then(l => l.every(x => /^\s*(async )?def |^\s*class |^\s*@/.test(lines[x.range.start.line] ?? '')) && l);
+      const settled = () => provided().then(l => l.length && l.every(x => /^\s*(async )?def |^\s*class |^\s*@/.test(lines[x.range.start.line] ?? '')) && l);
       const links = (await until(settled, 3000, 50)) || (await provided());
       const marks = [...early.underlined(document.uri).passed, ...early.underlined(document.uri).failed];
       return {

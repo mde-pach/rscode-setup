@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const vscode = require('vscode');
 const { Completion } = require('./completion');
 const { Fixer } = require('./fixer');
@@ -24,6 +26,11 @@ exports.activate = async ctx => {
   explorer.register(ctx);
   debugfix.register(ctx);
   remotes.register(ctx, log);
+  // The Vitest extension starts where it sees `.bin/vitest`; on Windows, Bun names it `vitest.exe` (docs/rscode-issues.md E11).
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (root && fs.existsSync(path.join(root, 'node_modules', '.bin', 'vitest.exe'))) {
+    vscode.extensions.getExtension('vitest.explorer')?.activate().then(undefined, err => log(`vitest: ${err && err.message || err}`));
+  }
   // The exports say whether this window is about to reload for the folder's tools: tests wait on it.
   let state = { reload: false };
   try {

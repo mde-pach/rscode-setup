@@ -364,3 +364,12 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
   know. `extension-early/src/lazytests.js` made it worse: it answered before the extension could.
 - **Workaround:** `lazytests.js` asks again until a package is there.
 - **Tests:** `tests/test_lazytests.py`.
+
+## E11. On Windows, vitest.explorer 1.52.2 doesn't start in a Bun project without a config file
+
+- **What happens:** no Vitest test is listed in a project that has neither a Vitest nor a Vite config file, when Bun
+  installed it.
+- **Cause (its package.json):** without a config file, it starts where `node_modules/.bin/vitest` exists. npm writes that
+  file on Windows too; Bun writes `vitest.exe` only.
+- **Workaround:** devkit starts it where `vitest.exe` is there (`extension/src/extension.js`).
+- **Tests:** `test_a_test_file_runs_from_the_test_explorer[vitest]` on Windows.

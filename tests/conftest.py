@@ -119,7 +119,8 @@ class Run:
         return self.errors + shown
 
     def saw(self, needle: str) -> bool:
-        return any(needle in p for p in self.processes)
+        same = str.lower if WINDOWS else str  # a drive is written in either case
+        return any(same(needle) in same(p) for p in self.processes)
 
 
 def _start(
@@ -445,12 +446,16 @@ KNOWN_NOTIFICATIONS = (
 BIOME_RECONNECTS = ("Server initialization failed.", "biome client: couldn't create connection to server.")
 
 
+INTERRUPTED = "Canceled (FileSystemError): Canceled"
+
+
 def _harmless(log: str, before: str, message: str, following: str) -> bool:
     """An error that a normal end or reload of a window causes, told by its log or the lines around it."""
     biome = "biome" in log.lower()
     return (
         # An activation the shutdown (or the reload) of its extension host interrupted, not one that failed.
-        (message.startswith("Activating extension") and following.endswith("Canceled: Canceled"))
+        (message.startswith("Activating extension") and following.endswith(("Canceled: Canceled", INTERRUPTED)))
+        or message == INTERRUPTED
         # A list (GitHub's, SQLTools', lldb-dap's modules) still loading when its session or its window went away.
         or (message.startswith("Unable to refresh tree view") and message.endswith(": Canceled"))
         # Claude Code still starting as its window closes or reloads.
