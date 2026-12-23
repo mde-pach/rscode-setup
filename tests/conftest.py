@@ -421,6 +421,8 @@ EXPECTED_ERRORS = (
     # The client waits 2 s for its server to end, as a window closes or reloads: longer on a busy machine.
     "Stopping server timed out",
     "Stopping the server timed out",
+    # A tool run in a project whose mise.toml isn't trusted (config/tools.toml, `untrusted_config`): it runs without it.
+    "it is not trusted, run `mise trust` to enable it",
     # Biome lists its log folder before its first server has made it: the first time Biome runs on a machine.
     "Error reading the log directory/files",
     # The environment finder (PET) warns that it falls back to a slower lookup in the miniforge base env.
