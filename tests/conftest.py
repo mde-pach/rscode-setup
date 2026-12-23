@@ -593,3 +593,9 @@ def live(profile: Profile, tmp_path_factory: pytest.TempPathFactory) -> Callable
         return r
 
     return run
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    """On GitHub, say why a test failed at once: a job stopped at its time limit prints no summary."""
+    if report.failed and os.environ.get("CI"):
+        print(f"\n---- {report.nodeid} ({report.when}, {report.duration:.0f} s)\n{report.longreprtext}", flush=True)
