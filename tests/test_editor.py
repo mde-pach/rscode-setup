@@ -5,17 +5,22 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from conftest import FIXTURES, SharedWindow, user_env
 from projects import PROJECTS
+from stand_in import stand_in
 
 from rscode_setup.extensions import OWN
+from rscode_setup.platforms import APP_FILES, BUN, EXE, WINDOWS
 from rscode_setup.profile import Profile
 
 pytestmark = pytest.mark.editor
+
+VENV_BIN = "Scripts" if WINDOWS else "bin"
 
 Make = Callable[[str], Path]
 
@@ -257,7 +262,7 @@ def test_rscode_refuses_a_debug_session_without_a_folder(bare: SharedWindow) -> 
 
 # ── The local model ─────────────────────────────────────────────────────────
 
-TSRS = Path("/Applications/RSCode.app/Contents/Resources/app/extensions/typescript-language-features/tsrs/tsrs")
+TSRS = APP_FILES / "extensions" / "typescript-language-features" / "tsrs" / f"tsrs{EXE}"
 # Completion is judged by what the code does, not by its text: after accepting it, the file must type-check and a
 # behaviour check must pass. Each case: fixture, file, 0-based line ending with the signature, checks.
 COMPLETIONS = {
@@ -267,7 +272,7 @@ COMPLETIONS = {
         11,
         [
             ["{ty}", "check", "shapes.py"],
-            ["python3", "-c", "from shapes import Rect; assert Rect(2, 3).perimeter() == 10"],
+            [sys.executable, "-c", "from shapes import Rect; assert Rect(2, 3).perimeter() == 10"],
         ],
     ),
     "typescript": ("complete-ts", "shapes.ts", 10, [[str(TSRS), "-p", "."], ["bun", "check.ts"]]),
@@ -283,7 +288,7 @@ def test_tab_completion_works(editor: Callable, project: Make, profile: Profile,
     r = editor(root, "completion", file=f"{fixture}/{file}", line=line, save=True)
     assert r.result["final"]["history"][-1]["endReason"] == "accepted"
     assert r.result["inserted"].strip(), "nothing was inserted"
-    ty = next(profile.extensions_dir.glob("astral-sh.ty-*/bundled/libs/bin/ty"))
+    ty = next(profile.extensions_dir.glob(f"astral-sh.ty-*/bundled/libs/bin/ty{EXE}"))
     for check in checks:
         command = [str(ty) if part == "{ty}" else part for part in check]
         done = subprocess.run(command, cwd=folder, env=user_env(), capture_output=True, text=True, check=False)
@@ -298,7 +303,7 @@ FIXES = {
         "fix-py",
         "a.py",
         1,
-        [["{ty}", "check", "a.py"], ["python3", "-c", "from a import shout; assert shout('hi') == 'HI'"]],
+        [["{ty}", "check", "a.py"], [sys.executable, "-c", "from a import shout; assert shout('hi') == 'HI'"]],
     ),
     "typescript": ("fix-ts", "a.ts", 1, [[str(TSRS), "-p", "."], ["bun", "check.ts"]]),
     "rust": ("fix-rs", "src/lib.rs", 1, [["cargo", "test", "--quiet"]]),
@@ -314,7 +319,7 @@ def test_errors_get_a_working_fix(editor: Callable, project: Make, profile: Prof
     folder = root / f"{fixture}-{mode}"
     r = editor(root, "fix", file=f"{folder.name}/{file}", line=line, mode=mode)
     assert r.result.get("edited"), r.result
-    ty = next(profile.extensions_dir.glob("astral-sh.ty-*/bundled/libs/bin/ty"))
+    ty = next(profile.extensions_dir.glob(f"astral-sh.ty-*/bundled/libs/bin/ty{EXE}"))
     for check in checks:
         command = [str(ty) if part == "{ty}" else part for part in check]
         done = subprocess.run(command, cwd=folder, env=user_env(), capture_output=True, text=True, check=False)
@@ -437,10 +442,20 @@ def test_a_test_stops_at_a_breakpoint_from_the_test_explorer(editor: Callable, p
 
 
 # Answers in a model's place (see the file): the tests check what devkit does with them.
-FAKE_MODEL = {
-    "devkit.completion.server": str(Path(__file__).parent / "fake-llama-server"),
-    "devkit.fixTest.model": None,
-}
+FAKE_SERVER = Path(__file__).parent / "fake-llama-server"
+
+
+def _fake_server() -> str:
+    if not WINDOWS:
+        return str(FAKE_SERVER)
+    command = f"{json.dumps(sys.executable)}, [{json.dumps(str(FAKE_SERVER))}, ...args]"
+    run = f"process.exit(spawnSync({command}, {{ stdio: 'inherit' }}).status ?? 1);"
+    return str(stand_in(Path(tempfile.mkdtemp()), "llama-server", run))
+
+
+FAKE_MODEL = {"devkit.completion.server": _fake_server(), "devkit.fixTest.model": None}
+COPIES = Path("/tmp").resolve()  # noqa: S108 -- where devkit puts them (extension/src/agent.js)
+sandboxed = pytest.mark.skipif(WINDOWS, reason="the local model fixes tests in a sandbox, which Windows doesn't have")
 
 # project, test file, what the Test Explorer lists first of it, the failing test, the file at fault, its fixed line
 FAILING = {
@@ -450,6 +465,7 @@ FAILING = {
 }
 
 
+@sandboxed
 @pytest.mark.parametrize("stack", FAILING)
 def test_the_local_model_fixes_a_failing_test(editor: Callable, project: Make, stack: str) -> None:
     """The model gives up at first and is told to go on; the change shows as a diff, and waits for the user's yes."""
@@ -467,12 +483,21 @@ def test_the_local_model_fixes_a_failing_test(editor: Callable, project: Make, s
 FAILING_PY = {"file": "test_ranges.py", "discovered": "test_above"}
 
 
+@pytest.mark.skipif(not WINDOWS, reason="the other systems have a sandbox")
+def test_no_fix_without_a_sandbox(editor: Callable, project: Make) -> None:
+    r = editor(project("failing-py"), "fixTest", **FAILING_PY, label="test_above", settings=FAKE_MODEL, check=False)
+    assert "needs a sandbox" in r.result["last"]["error"]
+    assert r.result["changed"] == []
+
+
+@sandboxed
 def test_a_refused_fix_changes_nothing(editor: Callable, project: Make) -> None:
     args = {**FAILING_PY, "label": "test_above", "answer": "Discard", "settings": FAKE_MODEL}
     r = editor(project("failing-py"), "fixTest", **args).result
     assert (r["last"].get("applied"), r["changed"]) == (False, [])
 
 
+@sandboxed
 def test_a_fix_that_edits_the_test_is_not_proposed(editor: Callable, project: Make) -> None:
     settings = {**FAKE_MODEL, "devkit.fixTest.minutes": 0.1}
     r = editor(project("failing-py"), "fixTest", **FAILING_PY, label="test_impossible", settings=settings).result
@@ -481,12 +506,13 @@ def test_a_fix_that_edits_the_test_is_not_proposed(editor: Callable, project: Ma
     assert "found no fix" in r["asked"][0]["message"]
 
 
+@sandboxed
 def test_a_fix_can_be_stopped(editor: Callable, project: Make) -> None:
     args = {**FAILING_PY, "label": "test_above", "stopAt": "checking the fix", "settings": FAKE_MODEL}
-    before = set(Path("/private/tmp").glob("devkit-fix-*"))
+    before = set(COPIES.glob("devkit-fix-*"))
     r = editor(project("failing-py"), "fixTest", **args).result
     assert (r["last"].get("stopped"), r["asked"], r["changed"]) == (True, [], [])
-    assert set(Path("/private/tmp").glob("devkit-fix-*")) <= before, "the copy is removed"
+    assert set(COPIES.glob("devkit-fix-*")) <= before, "the copy is removed"
 
 
 def test_the_model_card(editor: Callable, workspace: Make, tmp_path: Path) -> None:
@@ -539,7 +565,7 @@ def test_sqltools_queries_a_database(profile: Profile, project: Make, editor: Ca
     assert r.result["results"][-1] == {"rows": [[{"id": 1, "name": "Ada"}, {"id": 2, "name": "Grace"}]], "errors": []}
     assert "people" in r.result["completion"]
     # On rscode's own Bun, not on a Node it went looking for.
-    server = f"/Applications/RSCode.app/Contents/Resources/bun {profile.extensions_dir}/mtxr.sqltools-"
+    server = f"{BUN} {profile.extensions_dir / 'mtxr.sqltools-'}"
     assert r.saw(server), {p for p in r.processes if "sqltools" in p}
 
 
@@ -747,11 +773,10 @@ def test_the_projects_ty_is_used_only_where_it_checks(
     original = pyproject.read_text()
     if checker == "mypy":
         pyproject.write_text(original + "\n[tool.mypy]\nstrict = true\n")
-    bundled = next(Path(".cache/profile/extensions").glob("astral-sh.ty-*/bundled/libs/bin/ty")).resolve()
+    bundled = next(Path(".cache/profile/extensions").glob(f"astral-sh.ty-*/bundled/libs/bin/ty{EXE}")).resolve()
     used = root / ".project-ty-ran"
-    stand_in = root / ".venv" / "bin" / "ty"
-    stand_in.write_text(f'#!/bin/sh\ntouch "{used}"\nexec "{bundled}" "$@"\n')
-    stand_in.chmod(0o755)
+    run = f"process.exit(spawnSync({json.dumps(str(bundled))}, args, {{ stdio: 'inherit' }}).status ?? 1);"
+    own = stand_in(root / ".venv" / VENV_BIN, "ty", f"fs.writeFileSync({json.dumps(str(used))}, ''); {run}")
     (root / "conftest.py").write_text("import pytest\n\n\n" + FIXTURE.format(name="answer"))
     (root / "test_fixture.py").write_text("def test_answer(answer: int) -> None:\n    assert answer == 42\n")
     try:
@@ -760,19 +785,17 @@ def test_the_projects_ty_is_used_only_where_it_checks(
     finally:
         shared_window.quit()
         pyproject.write_text(original)
-        for made in (stand_in, used, root / "conftest.py", root / "test_fixture.py"):
+        for made in (own, used, root / "conftest.py", root / "test_fixture.py"):
             made.unlink(missing_ok=True)
     assert ran is (checker == "ty")
     assert "conftest.py:4" in r["answer"]["definitions"], json.dumps(r)
 
 
-GH = """#!/bin/sh
-# Stands in for the GitHub CLI: acme/old-name was renamed to acme/New-Name, acme/kept wasn't.
-case "$2" in
-  repos/acme/old-name) echo acme/New-Name ;;
-  repos/acme/kept|repos/acme/KEPT) echo acme/kept ;;
-  *) exit 1 ;;
-esac
+GH = """
+// Stands in for the GitHub CLI: acme/old-name was renamed to acme/New-Name, acme/kept wasn't.
+const name = { 'repos/acme/old-name': 'acme/New-Name', 'repos/acme/kept': 'acme/kept', 'repos/acme/KEPT': 'acme/kept' };
+if (!name[args[1]]) process.exit(1);
+console.log(name[args[1]]);
 """
 
 
@@ -782,9 +805,7 @@ def test_a_remote_follows_its_renamed_github_repository(editor: Callable, projec
     remotes of repositories that weren't renamed (whatever their case) stay as they are."""
     root = project("pytest")
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text(GH)
-    (bin_dir / "gh").chmod(0o755)
+    stand_in(bin_dir, "gh", GH)
     # The window's own check first (with the real CLI): before the repository exists, so it finds nothing to ask.
     assert editor(root, "renamedRemotes", bin="").result == {"changed": []}
     git = ["git", "-C", str(root)]
@@ -885,13 +906,15 @@ def test_dependi_reads_dependency_files_only(editor: Callable, project: Make) ->
     assert r == {"told": None, "active": None, "asked": ["/httpx/json"]}
 
 
-FAKE_GH = """#!/bin/sh
-case "$1 $2" in
-  "auth token") echo test-token ;;
-  "auth refresh") [ REFUSE = yes ] || echo ", $6" > "$0.added" ;;
-  "api "*) printf 'HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: repo, workflow%s\\r\\n\\r\\n{"login": "octo", "id": 1}' \
-    "$(cat "$0.added" 2>/dev/null)" ;;
-esac
+FAKE_GH = """
+const command = args.slice(0, 2).join(' ');
+if (command === 'auth token') console.log('test-token');
+if (command === 'auth refresh' && !REFUSE) fs.writeFileSync(ADDED, `, ${args[5]}`);
+if (args[0] === 'api') {
+  const added = fs.existsSync(ADDED) ? fs.readFileSync(ADDED, 'utf8') : '';
+  const head = `HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: repo, workflow${added}\\r\\n\\r\\n`;
+  process.stdout.write(`${head}{"login": "octo", "id": 1}`);
+}
 """
 
 
@@ -907,9 +930,8 @@ def test_github_extensions_sign_in_with_the_github_cli(
     editor: Callable, workspace: Make, tmp_path: Path, ext_id: str, *, answer: str, refuse: str
 ) -> None:
     """rscode has no GitHub sign-in (docs/rscode-issues.md #13): extension-github answers, once the user allows it."""
-    gh = tmp_path / "gh"
-    gh.write_text(FAKE_GH.replace("REFUSE", refuse))
-    gh.chmod(0o755)
+    given = f"const REFUSE = {json.dumps(refuse == 'yes')}, ADDED = {json.dumps(str(tmp_path / 'added'))};"
+    stand_in(tmp_path, "gh", given + FAKE_GH)
     run = editor(workspace("py-bare"), "githubSignIn", check=False, id=ext_id, gh=str(tmp_path), answer=answer)
     # Allowed, GitHub Pull Requests goes to GitHub with the stand-in's token, which GitHub refuses.
     assert [p for p in run.problems() if "Bad credentials" not in p and "GET /user - 401" not in p] == []

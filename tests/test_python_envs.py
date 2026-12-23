@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 from conftest import user_env
 
+from rscode_setup.platforms import WINDOWS
+
 pytestmark = pytest.mark.editor
 
 PYPROJECT = '[project]\nname = "app"\nversion = "0"\nrequires-python = ">=3.13"\ndependencies = ["six"]\n'
@@ -86,8 +88,8 @@ def test_an_existing_environment_is_selected(editor: Callable, project: Callable
         subprocess.run(["pipenv", "--python", "3.13"], cwd=root, env=env, check=True, capture_output=True)
         done = subprocess.run(["pipenv", "--venv"], cwd=root, env=env, check=True, capture_output=True, text=True)
         expected = Path(done.stdout.strip())
-    site = next(expected.glob("lib/python3.*/site-packages"))
+    site = next(expected.glob("Lib/site-packages" if WINDOWS else "lib/python3.*/site-packages"))
     (site / "six.py").write_text("")  # an env-only module: ty must resolve it through the selected environment
     r = editor(root, "pythonEnv", file="a.py")
-    assert r.result["resolved"]["executable"] == str(expected / "bin" / "python")
+    assert r.result["resolved"]["executable"] == str(expected / ("Scripts/python.exe" if WINDOWS else "bin/python"))
     assert [d["code"] for d in r.result["diagnostics"]] == ["invalid-assignment"], json.dumps(r.result["diagnostics"])

@@ -9,7 +9,8 @@ const path = require('path');
 const { promisify } = require('util');
 const execFile = promisify(require('child_process').execFile);
 
-const PI = ['/opt/homebrew/bin/pi', '/usr/local/bin/pi'];
+const { find } = require('../../extension-shared/find');
+
 const SECRETS = ['.ssh', '.aws', '.gnupg', '.netrc', '.config/gh', '.config/gcloud', '.docker', '.kube', '.npmrc', '.pypirc', '.claude', '.claude.json'];
 const SKIPPED = new Set(['.git', 'node_modules', '.venv', 'venv', 'target', '__pycache__', '.pytest_cache', '.ruff_cache', '.vite', 'dist']);
 // The model's makers' advice (without the randomness of a seed): at 0, it repeats a command that fails without end.
@@ -44,7 +45,7 @@ function testCommand(root, file, label, language, id = '') {
 /** A copy-on-write clone where the disk allows it, so that it takes no time nor space. */
 async function clone(project, work) {
   const root = path.join(work, path.basename(project));
-  await execFile('/bin/cp', ['-Rcp', project, root]).catch(err => {
+  await execFile('/bin/cp', [...(process.platform === 'darwin' ? ['-Rcp'] : ['-Rp', '--reflink=auto']), project, root]).catch(err => {
     if (!fs.existsSync(root)) throw err; // a socket or an unreadable file: the rest is copied
   });
   // An environment's scripts and editable installs name the project's own path: make them use the copy.
@@ -114,7 +115,16 @@ class Agent {
     this.log = log;
   }
 
-  static binary() { return PI.find(p => fs.existsSync(p)); }
+  static binary() { return find('pi'); }
+
+  /** Why it can't run here, or undefined. */
+  static missing() {
+    // The sandbox needs an administrator there, for an account and firewall rules of the whole machine: not ours to add.
+    if (process.platform === 'win32') return 'it needs a sandbox, which Windows does not have: choose Claude for "Fix a failing test" in the model card';
+    if (!Agent.binary()) return 'Pi is not installed: run `mise use -g pi`';
+    const tools = process.platform === 'linux' ? ['bwrap', 'socat', 'rg'].filter(t => !find(t)) : [];
+    return tools.length ? `the sandbox needs ${tools.join(', ')}: install the packages bubblewrap, socat and ripgrep` : undefined;
+  }
 
   /** Runs a command in the sandbox: its output and exit code; `code` is null when stopped. */
   async sandboxed(command, { cwd, work, env = {}, signal, onLine }) {

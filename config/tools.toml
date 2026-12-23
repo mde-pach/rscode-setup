@@ -1,0 +1,30 @@
+# The command-line tools the extensions call, installed by mise on every system.
+[tools]
+# Local models: completion, fixes (devkit)
+"llama.cpp" = "13604"
+# Called by extensions: linters and formatters
+shellcheck = "0.12.0"
+shfmt = "3.15.0"
+biome = "2.6.11"
+tombi = "1.12.1"
+hadolint = "2.17.0"
+ast-grep = "0.51.4"
+# GitHub Actions workflows: correctness and security
+actionlint = "1.7.12"
+zizmor = "1.33.1"
+# GitHub sign-in of the extensions (extension-github), and the renamed-repository check (devkit)
+gh = "2.108.0"
+# The project's Python environment
+uv = "0.14.0"
+pdm = "2.30.0"
+poetry = "2.5.3"
+hatch = "1.18.2"
+pixi = "0.87.0"
+# Task runners and per-folder environments: the extensions call them
+just = "1.60.0"
+direnv = "2.38.2"
+# The coding agent behind "Fix with Local Model" on a failing test
+pi = "1.11.0"
+"github:quarylabs/sqruff" = "0.45.0"
+"github:reteps/dockerfmt" = { version = "1.0.0", os = ["linux", "macos"] }  # no Windows build
+"github:taiki-e/cargo-llvm-cov" = "0.9.4"

@@ -61,7 +61,10 @@ const formatterReady = doc => until(async () => ((await vscode.commands.executeC
 
 /** Processes under the extension host, by command line. */
 function children() {
-  const rows = execSync('ps -axo pid=,ppid=,command=').toString().split('\n').filter(Boolean)
+  const list = process.platform === 'win32'
+    ? `powershell -NoProfile -Command "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }"`
+    : 'ps -axo pid=,ppid=,command=';
+  const rows = execSync(list, { maxBuffer: 2 ** 26 }).toString().split('\n').filter(Boolean)
     .map(l => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean).map(m => ({ pid: m[1], ppid: m[2], cmd: m[3] }));
   const mine = new Set([String(process.pid)]);
   let grew = true;
@@ -379,14 +382,17 @@ module.exports = {
     const usage = vscode.extensions.getExtension('a-devkit.early').exports.resources;
     const { spawn, execFileSync } = require('child_process');
     // The second sample from now: the first may have started before the change.
-    const next = async () => { const first = usage.last()?.sample ?? 0; await until(() => usage.last()?.sample > first + 1, 10000, 20); return usage.last(); };
+    const next = async () => { const first = usage.last()?.sample ?? 0; await until(() => usage.last()?.sample > first + 1, 30000, 20); return usage.last(); };
     const child = spawn(hold[0], [...hold.slice(1), String(mb)]); // as a language server would be
     await new Promise(resolve => child.stdout.once('data', resolve));
     const terminal = vscode.window.createTerminal({ name: 'hold', shellPath: hold[0], shellArgs: [...hold.slice(1), String(mb)] });
     const terminalPid = await terminal.processId;
     // Started here but detached: its parent is the system, like any program outside rscode.
     const quote = a => `'${a}'`;
-    const outside = Number(execFileSync('/bin/sh', ['-c', `${[...hold, mb].map(quote).join(' ')} > /dev/null 2>&1 < /dev/null & echo $!`], { encoding: 'utf8' }));
+    const start = process.platform === 'win32'
+      ? ['powershell.exe', ['-NoProfile', '-Command', `([wmiclass]'Win32_Process').Create('"${hold[0]}" "${hold[1]}" ${mb}').ProcessId`]]
+      : ['/bin/sh', ['-c', `${[...hold, mb].map(quote).join(' ')} > /dev/null 2>&1 < /dev/null & echo $!`]];
+    const outside = Number(execFileSync(...start, { encoding: 'utf8' }));
     const sample = await next();
     const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
     const counted = { child: sample.pids.includes(child.pid), terminal: sample.pids.includes(terminalPid), outside: sample.pids.includes(outside) };
@@ -803,7 +809,7 @@ module.exports = {
       await vscode.extensions.getExtension('mde-pach.devkit').activate();
       return { changed: await vscode.commands.executeCommand('devkit._updateRenamedRemotes') };
     }
-    process.env.PATH = `${bin}:${process.env.PATH}`;
+    process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
     const shown = [];
     const { window } = require('module')._load('vscode', { filename: path.join(vscode.extensions.getExtension('mde-pach.devkit').extensionPath, 'package.json') }, false);
     const show = window.showInformationMessage;
@@ -980,7 +986,7 @@ module.exports = {
     const asked = [];
     window.showInformationMessage = async (message, ...rest) => { asked.push(message); return rest.find(b => b === answer); };
     const PATH = process.env.PATH;
-    process.env.PATH = `${gh}:${PATH}`;
+    process.env.PATH = `${gh}${path.delimiter}${PATH}`;
     try {
       await extension.activate();
       const { authentication } = load(extension.extensionPath);

@@ -5,10 +5,10 @@
 //
 // FIXME(docs/rscode-issues.md #13): drop this extension once rscode signs extensions in.
 const { execFile } = require('child_process');
-const fs = require('fs');
 const path = require('path');
 const { promisify } = require('util');
 const vscode = require('vscode');
+const { find } = require('../../extension-shared/find');
 
 const ID = 'vscode.github-authentication';
 // Signs in to GitHub without declaring that it needs this extension.
@@ -22,9 +22,8 @@ const BASE = ['read:user', 'user:email'];
 const COVERS = { user: ['read:user', 'user:email'], 'write:org': ['read:org'], 'admin:org': ['write:org', 'read:org'], project: ['read:project'] };
 
 function binary() {
-  const candidates = [...(process.env.PATH || '').split(':').map(d => `${d}/gh`), '/opt/homebrew/bin/gh', '/usr/local/bin/gh'];
-  const found = candidates.find(p => fs.existsSync(p));
-  if (!found) throw new Error('the GitHub CLI is not installed: run `brew install gh`, then `gh auth login`');
+  const found = find('gh');
+  if (!found) throw new Error('the GitHub CLI is not installed: run `mise use -g gh`, then `gh auth login`');
   return found;
 }
 

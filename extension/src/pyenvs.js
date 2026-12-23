@@ -22,6 +22,9 @@ const { spawn } = require('child_process');
 // Files that make a folder a Python project.
 const PROJECT_FILES = ['pyproject.toml', 'Pipfile', 'requirements.txt', 'setup.py', 'setup.cfg', 'environment.yml', 'environment.yaml', 'pixi.toml', 'hatch.toml'];
 
+// The interpreter of an environment in the project's folder.
+const IN_PROJECT = path.join('.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
+
 function read(dir, name) {
   try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch { return null; }
 }
@@ -74,7 +77,7 @@ async function create(tool, dir) {
     if (r.code !== 0) throw new Error(`${cmd} ${args.join(' ')}: ${(r.err || r.out).trim().split('\n').slice(-3).join(' ')}`);
     return r.out.trim();
   };
-  const local = path.join(dir, '.venv', 'bin', 'python');
+  const local = path.join(dir, IN_PROJECT);
   switch (tool) {
     case 'uv':
       await must('uv', ['venv', '--quiet']);
@@ -115,7 +118,7 @@ async function ensure(folder, api, log) {
     return;
   }
   // An in-project .venv the Python extension hasn't picked yet (it was just created, by another window or a tool).
-  const venv = path.join(dir, '.venv', 'bin', 'python');
+  const venv = path.join(dir, IN_PROJECT);
   if ((tool === 'uv' || tool === 'pdm') && fs.existsSync(venv)) {
     await api.environments.updateActiveEnvironmentPath(venv, folder.uri);
     log(`${folder.name}: selected the existing ${venv}`);

@@ -1,6 +1,7 @@
 """Pinned extensions: install from Open VSX through the rscode CLI, plus devkit packed from this repo."""
 
 import json
+import os
 import subprocess
 import zipfile
 from collections.abc import Mapping
@@ -8,7 +9,8 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
-from rscode_setup.profile import Profile
+from rscode_setup.platforms import BUN
+from rscode_setup.profile import CLI_ENV, Profile
 
 # Our own extensions, by the folder of their source.
 OWN = {
@@ -18,24 +20,33 @@ OWN = {
 }
 # Former ids of ours, removed where still installed.
 RENAMED = ("mde-pach.devkit-testing",)
-BUN = "/Applications/RSCode.app/Contents/Resources/bun"
+
+
+def _cli(profile: Profile, *args: str) -> str:
+    """What the rscode command prints."""
+    command = [*profile.cli(), *args]
+    done = subprocess.run(
+        command, capture_output=True, text=True, encoding="utf-8", check=False, env={**os.environ, **CLI_ENV}
+    )
+    if done.returncode:
+        msg = f"rscode {' '.join(args)}: {(done.stderr or done.stdout).strip()}"
+        raise RuntimeError(msg)
+    return done.stdout
 
 
 def installed(profile: Profile) -> dict[str, str]:
-    out = subprocess.run(
-        [*profile.cli(), "--list-extensions", "--show-versions"], capture_output=True, text=True, check=True
-    )
-    pairs = (line.strip().rsplit("@", 1) for line in out.stdout.splitlines() if "@" in line)
+    out = _cli(profile, "--list-extensions", "--show-versions")
+    pairs = (line.strip().rsplit("@", 1) for line in out.splitlines() if "@" in line)
     return {name.lower(): version for name, version in pairs}
 
 
 def install(profile: Profile, spec: str) -> None:
     """`spec` is `publisher.name@version` or the path of a .vsix."""
-    subprocess.run([*profile.cli(), "--install-extension", spec, "--force"], capture_output=True, text=True, check=True)
+    _cli(profile, "--install-extension", spec, "--force")
 
 
 def uninstall(profile: Profile, ext: str) -> None:
-    subprocess.run([*profile.cli(), "--uninstall-extension", ext], capture_output=True, text=True, check=True)
+    _cli(profile, "--uninstall-extension", ext)
 
 
 def pack_devkit(source: Path, target: Path) -> tuple[Path, str]:

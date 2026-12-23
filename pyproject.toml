@@ -9,7 +9,7 @@ dependencies = []
 rscode-setup = "rscode_setup.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=9", "ruff>=0.14", "ty>=0.0.1"]
+dev = ["psutil>=7; sys_platform == 'win32'", "pytest>=9", "ruff>=0.14", "ty>=0.0.1"]
 
 [build-system]
 requires = ["uv_build>=0.9,<1"]

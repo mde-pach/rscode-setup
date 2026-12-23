@@ -68,7 +68,7 @@ const { spawn } = require('child_process');
 function biomeBinary(file) {
   const top = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath;
   for (let dir = path.dirname(file); top && dir.startsWith(top); dir = path.dirname(dir)) {
-    const local = path.join(dir, 'node_modules', '.bin', 'biome');
+    const local = path.join(dir, 'node_modules', '.bin', process.platform === 'win32' ? 'biome.exe' : 'biome');
     if (fs.existsSync(local)) return local;
     if (dir === top) break;
   }

@@ -1,11 +1,13 @@
-"""The rscode the tests start: a copy of the installed app that never shows a window and never takes focus.
+"""The rscode the tests start, which never shows a window nor takes focus on macOS and Linux.
 
-rscode has no headless mode on macOS, and its hidden start still activates for a moment, which switches the user's
-Space. So the tests run a copy that loads tests/headless/headless.m, which blocks activating and showing windows. The
-installed app's hardened signature refuses such a library: the copy is signed locally (ad hoc) with the entitlement
-that allows it. macOS won't run a re-signed app that still carries the quarantine mark, so the copy, and only the
-copy, loses it. The installed app is never changed."""
+Linux: the installed rscode, on a virtual display of its own (Xvfb). Windows: the installed rscode; its windows show.
+macOS: rscode has no headless mode on macOS, and its hidden start still activates for a moment, which switches the
+user's Space. So the tests run a copy that loads tests/headless/headless.m, which blocks activating and showing
+windows. The installed app's hardened signature refuses such a library: the copy is signed locally (ad hoc) with
+the entitlement that allows it. macOS won't run a re-signed app that still carries the quarantine mark, so the copy,
+and only the copy, loses it. The installed app is never changed."""
 
+import atexit
 import hashlib
 import os
 import plistlib
@@ -14,7 +16,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from rscode_setup.profile import APP
+from rscode_setup.platforms import APP, MACOS, WINDOWS
 
 SOURCES = Path(__file__).parent / "headless"
 MARK = "RSCODE_HEADLESS_MARK"
@@ -58,8 +60,29 @@ def build(cache: Path) -> tuple[Path, Path]:
     return binary, library
 
 
+_display: list[subprocess.Popen[bytes]] = []
+
+
+def _virtual_display() -> str:
+    """The number of this run's X server, started on first use; it ends with the tests."""
+    if not _display:
+        read, write = os.pipe()
+        command = ["Xvfb", "-displayfd", str(write), "-screen", "0", "1600x1000x24", "-nolisten", "tcp"]
+        _display.append(subprocess.Popen(command, pass_fds=[write], stderr=subprocess.DEVNULL))
+        atexit.register(_display[0].kill)
+        os.close(write)
+        with os.fdopen(read) as answer:
+            os.environ["RSCODE_TEST_DISPLAY"] = answer.readline().strip()
+    return f":{os.environ['RSCODE_TEST_DISPLAY']}"
+
+
 def start(cache: Path, args: list[str], env: dict[str, str], mark: Path) -> subprocess.Popen[bytes]:
     """Start the copy; kill it at once, long before a window could show (about 1.5 s), if the library isn't loaded."""
+    if not MACOS:
+        shown = {} if WINDOWS else {"DISPLAY": _virtual_display(), "XDG_SESSION_TYPE": "x11"}
+        env = {k: v for k, v in env.items() if k != "WAYLAND_DISPLAY"} | shown
+        with mark.with_suffix(".app.log").open("ab") as log:
+            return subprocess.Popen([str(APP), *args], env=env, stdout=log, stderr=log)
     binary, library = build(cache)
     mark.unlink(missing_ok=True)
     app = subprocess.Popen(

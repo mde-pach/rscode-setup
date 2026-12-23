@@ -1,5 +1,6 @@
 import contextlib
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -16,13 +17,28 @@ import pytest
 from projects import FIXTURES, PROJECTS, SQLTOOLS_HOME, user_env
 
 from rscode_setup.cli import apply, load_config
-from rscode_setup.model import MODELS
+from rscode_setup.platforms import MACOS, WINDOWS, mise
 from rscode_setup.profile import Profile
 
 REPO = Path(__file__).resolve().parents[1]
 CACHE = REPO / ".cache"
 # Tool user-level config (ruff, ty…) for the editors the tests launch, instead of the real ~/.config.
 CONFIG_HOME = CACHE / "config"
+COMPLETION_MODEL = "ggml-org/Qwen2.5-Coder-1.5B-Q8_0-GGUF"  # devkit's default (extension/src/server.js)
+
+
+def _own_tools() -> None:
+    """The command-line tools of config/tools.toml from a mise of the tests' own, first on PATH: neither this machine's
+    tools nor its mise configuration take part."""
+    home, found = CACHE / "mise", mise()
+    if found is None:
+        pytest.exit("the tests need mise: https://mise.jdx.dev/installing-mise.html", 2)
+    folders = {"DATA": "data", "CONFIG": "config", "CACHE": "cache", "STATE": "state"}
+    os.environ.update({f"MISE_{name}_DIR": str(home / folder) for name, folder in folders.items()})
+    os.environ["PATH"] = os.pathsep.join([str(home / "data" / "shims"), str(Path(found).parent), os.environ["PATH"]])
+
+
+_own_tools()
 
 
 @pytest.fixture(scope="session")
@@ -35,7 +51,7 @@ def profile() -> Profile:
     if p.state_db.exists():
         with contextlib.closing(sqlite3.connect(p.state_db)) as db, db:
             db.execute("delete from ItemTable where key = 'ms-python.python'")
-    apply(p, brew=False, models=False, config_home=CONFIG_HOME, force_devkit=True)
+    apply(p, tools=True, config_home=CONFIG_HOME, force_devkit=True)
     return p
 
 
@@ -49,7 +65,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     14 s from this Mac's disk; 8 readers take a quarter of that."""
     if not any("test_errors_get_a_working_fix" in i.name or "completion" in i.name for i in session.items):
         return
-    hub = Path.home() / ".cache/huggingface/hub" / f"models--{MODELS['small'].replace('/', '--')}"
+    hub = Path.home() / ".cache/huggingface/hub" / f"models--{COMPLETION_MODEL.replace('/', '--')}"
     for file in hub.glob("snapshots/*/*.gguf"):
         size, part = file.stat().st_size, 8 << 20
 
@@ -64,7 +80,18 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         pool.shutdown(wait=False)
 
 
+def _windows_tree() -> dict[int, tuple[int, str]]:
+    import psutil  # noqa: PLC0415 -- a dependency on Windows only
+
+    rows: dict[int, tuple[int, str]] = {}
+    for p in psutil.process_iter(["pid", "ppid", "cmdline", "name"]):
+        rows[p.info["pid"]] = (p.info["ppid"], " ".join(p.info["cmdline"] or [p.info["name"] or ""]))
+    return rows
+
+
 def _tree() -> dict[int, tuple[int, str]]:
+    if WINDOWS:
+        return _windows_tree()
     out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, check=True).stdout
     rows: dict[int, tuple[int, str]] = {}
     for line in out.splitlines():
@@ -126,9 +153,10 @@ def _start(
         *extra,
     ]
     hook = {
-        "BUN_OPTIONS": f"--preload {REPO / 'tests' / 'hooks' / 'notifications.js'}",
+        "BUN_OPTIONS": f"--preload {(REPO / 'tests' / 'hooks' / 'notifications.js').as_posix()}",
         "RSCODE_TEST_NOTIFICATIONS": str(notes),
         "XDG_CONFIG_HOME": str(CONFIG_HOME),
+        **({"APPDATA": str(CONFIG_HOME)} if WINDOWS else {}),
         # Started from a terminal, as `code` says it: rscode takes this environment instead of asking a login shell for
         # one, which depends on the user's shell files (`pyenv init` can block it until rscode gives up after 10 s).
         "VSCODE_CLI": "1",
@@ -295,7 +323,7 @@ class SharedWindow:
         (where / "processes.txt").write_text("".join(f"{pid} {cmd}\n" for pid, cmd in processes.items()))
         samples = [
             subprocess.Popen(["sample", str(pid), "3", "-file", str(where / f"sample-{pid}.txt")], stdout=-3, stderr=-3)
-            for pid in processes
+            for pid in (processes if MACOS else ())
         ]
         for sample in samples:
             sample.wait()

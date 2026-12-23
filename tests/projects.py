@@ -9,6 +9,8 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from rscode_setup.platforms import MACOS, WINDOWS
+
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
@@ -16,8 +18,8 @@ def user_env() -> dict[str, str]:
     """The environment a user's editor starts with: without the variables `uv run` sets for this repo's own venv,
     which would make the Python extension use it in every fixture."""
     leaked = {"VIRTUAL_ENV", "UV_RUN_RECURSION_DEPTH", "PYTHONHOME"}
-    venv_bin = os.environ.get("VIRTUAL_ENV", "") + "/bin"
-    path = ":".join(p for p in os.environ.get("PATH", "").split(":") if p != venv_bin)
+    venv_bin = Path(os.environ.get("VIRTUAL_ENV", "")) / ("Scripts" if WINDOWS else "bin")
+    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if Path(p) != venv_bin)
     return {**{k: v for k, v in os.environ.items() if k not in leaked}, "PATH": path}
 
 
@@ -26,14 +28,19 @@ def copy(fixture: str, target: Path) -> Path:
     return shutil.copytree(FIXTURES / fixture, target, ignore=ignore, dirs_exist_ok=True)
 
 
+def program(command: tuple[str, ...]) -> list[str]:
+    """Windows starts only an .exe by its bare name: npm and bunx are scripts."""
+    return [shutil.which(command[0], path=user_env()["PATH"]) or command[0], *command[1:]]
+
+
 def setup(folder: Path, *command: str) -> None:
-    subprocess.run(command, cwd=folder, env=user_env(), check=True, capture_output=True)
+    subprocess.run(program(command), cwd=folder, env=user_env(), check=True, capture_output=True)
 
 
 def report(folder: Path, written: str, *command: str) -> None:
     """A coverage report, left where Coverage Gutters doesn't look. The runs include a failing test: only the report is
     checked, not the exit code."""
-    subprocess.run(command, cwd=folder, env=user_env(), check=False, capture_output=True)
+    subprocess.run(program(command), cwd=folder, env=user_env(), check=False, capture_output=True)
     assert (folder / written).exists(), f"{command} wrote no report"
 
 
@@ -115,7 +122,8 @@ SQLTOOLS_HOME = Path(__file__).resolve().parents[1] / ".cache" / "sqltools-home"
 
 def sql(root: Path) -> None:
     """Connections to a SQLite file, and to PostgreSQL and MySQL servers that aren't there."""
-    data = SQLTOOLS_HOME / "Library" / "Application Support" / "vscode-sqltools"
+    place = "Library/Application Support" if MACOS else "AppData/Local" if WINDOWS else ".local/share"
+    data = SQLTOOLS_HOME / place / "vscode-sqltools"
     if not (data / "node_modules" / "sqlite3" / "build").exists():  # what SQLTools offers to install on first use
         (data / "node_modules").mkdir(parents=True, exist_ok=True)
         setup(data, "npm", "install", "sqlite3@5.1.7")

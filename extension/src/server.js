@@ -5,6 +5,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
+const { find } = require('../../extension-shared/find');
 
 const MODELS = {
   small: { label: 'Qwen2.5-Coder 1.5B', repo: 'ggml-org/Qwen2.5-Coder-1.5B-Q8_0-GGUF', can: ['infill'] },
@@ -30,12 +31,8 @@ function downloaded(repo) {
 }
 
 function findBinary(configured) {
-  const candidates = configured ? [configured] : [
-    ...(process.env.PATH || '').split(':').map(d => `${d}/llama-server`),
-    '/opt/homebrew/bin/llama-server',
-    '/usr/local/bin/llama-server',
-  ];
-  return candidates.find(p => p && fs.existsSync(p));
+  if (!configured) return find('llama-server');
+  return fs.existsSync(configured) ? configured : undefined;
 }
 
 function freePort() {
@@ -46,6 +43,17 @@ function freePort() {
     s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
   });
 }
+
+// Windows has no signal to end a program by, nor `sh`: rscode's Bun runs llama-server, and ends it with what it started
+// (mise's shim starts the real one) once its input closes: stop() closes it, and so does the end of the extension host.
+const WINDOWS_WATCHDOG = `
+const { spawn, spawnSync } = require('child_process');
+const [bin, ...args] = process.argv.slice(1);
+const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true });
+child.on('error', err => { console.error(String(err)); process.exit(1); });
+child.on('exit', code => process.exit(code ?? 1));
+process.stdin.resume().on('end', () => { spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }); process.exit(0); });
+`;
 
 class Server {
   constructor(log) {
@@ -65,7 +73,7 @@ class Server {
     if (this.ready && this.model === model) return this.ready;
     this.stop();
     const bin = findBinary(binary);
-    if (!bin) throw new Error('llama-server not found: run `brew install llama.cpp` or set devkit.completion.server');
+    if (!bin) throw new Error('llama-server not found: run `mise use -g llama.cpp` or set devkit.completion.server');
     this.model = model;
     this.spec = spec;
     this.ready = (async () => {
@@ -76,7 +84,9 @@ class Server {
       // so a model never stays in memory after the editor is gone.
       const script = `"$0" "$@" & child=$!; trap 'kill $child 2>/dev/null' EXIT TERM INT; ` +
         `while kill -0 ${process.pid} 2>/dev/null && kill -0 $child 2>/dev/null; do sleep 2; done`;
-      this.child = spawn('/bin/sh', ['-c', script, bin, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+      this.child = process.platform === 'win32'
+        ? spawn(process.execPath, ['-e', WINDOWS_WATCHDOG, bin, ...args], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true, env: { ...process.env, BUN_OPTIONS: '' } })
+        : spawn('/bin/sh', ['-c', script, bin, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
       this.child.stderr.on('data', d => this.log(String(d).trimEnd()));
       const { child } = this;
       child.on('exit', code => {
@@ -105,7 +115,8 @@ class Server {
 
   stop() {
     clearTimeout(this.idleTimer);
-    if (this.child) this.child.kill('SIGTERM');
+    if (process.platform === 'win32') this.child?.stdin.end();
+    else this.child?.kill('SIGTERM');
     this.child = undefined;
     this.ready = undefined;
     this.up = false;

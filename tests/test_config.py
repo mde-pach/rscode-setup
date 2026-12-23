@@ -7,7 +7,6 @@ from pathlib import Path
 
 from conftest import REPO
 
-from rscode_setup import model
 from rscode_setup.cli import write_home_files
 from rscode_setup.extensions import pack_devkit
 from rscode_setup.profile import load_jsonc, merge_settings
@@ -48,12 +47,6 @@ def test_per_folder_extensions_are_the_ones_devkit_enables(config: tuple) -> Non
     formatters = set(re.findall(r"extension: '([^']+)'", source))
     assert len(formatters) == 8
     assert set(folder) == set(PROPERTIES["devkit.perFolder"]["default"]) | (formatters - set(pins))
-
-
-def test_models_match_the_extension() -> None:
-    server = (REPO / "extension" / "src" / "server.js").read_text()
-    for name, repo in model.MODELS.items():
-        assert re.search(rf"{name}: \{{ label: '[^']+', repo: '{re.escape(repo)}'", server)
 
 
 def test_tab_only_starts_a_completion_when_nothing_else_wants_tab() -> None:

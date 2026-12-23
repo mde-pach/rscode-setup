@@ -69,8 +69,8 @@ exports.activate = async ctx => {
   const names = list('PROBE_TERMINAL_ENV');
   if (names.length) {
     const file = `${out}.env`;
-    const script = `printf '%s\\n' ${names.map(n => `"$${n}"`).join(' ')} > ${file}`;
-    const terminal = vscode.window.createTerminal({ name: 'probe-env', shellPath: '/bin/sh', shellArgs: ['-c', script] });
+    const script = 'const [file, ...names] = process.argv.slice(1); require("fs").writeFileSync(file, names.map(n => process.env[n] ?? "").join("\\n"))';
+    const terminal = vscode.window.createTerminal({ name: 'probe-env', shellPath: process.execPath, shellArgs: ['-e', script, file, ...names] });
     await new Promise(resolve => { const sub = vscode.window.onDidCloseTerminal(t => t === terminal && (sub.dispose(), resolve())); });
     const values = fs.readFileSync(file, 'utf8').split('\n');
     fs.rmSync(file);

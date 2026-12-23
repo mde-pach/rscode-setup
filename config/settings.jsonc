@@ -94,10 +94,10 @@
 
   // ── Other file types ────────────────────────────────────────────────────
   // Without a path, tombi asks the Python extension for a virtualenv in EVERY folder (Rust ones included), which
-  // starts Python tooling and pytest discovery there. Homebrew's tombi is the version the extension bundles.
+  // starts Python tooling and pytest discovery there. mise's tombi, by its shim; `apply` puts the path.
   // Never trust a project's mise config on the user's behalf: only folders the user already allowed (mise trust).
   "mise.automaticallyTrustMiseConfigFiles": false,
-  "tombi.path": "/opt/homebrew/bin/tombi",
+  "tombi.path": "${tombi}",
   "[toml]": { "editor.defaultFormatter": "tombi-toml.tombi" },
   "[yaml]": { "editor.defaultFormatter": "redhat.vscode-yaml" },
   "[markdown]": { "editor.defaultFormatter": "rvben.rumdl", "files.trimTrailingWhitespace": false },
@@ -108,7 +108,7 @@
   "[sql]": { "editor.defaultFormatter": "quary.sqruff" },
   // Databases: SQLTools (PostgreSQL, MySQL, SQLite). Its server runs on rscode's own Bun: the SQLite driver refuses to
   // run unless a runtime is set here, and `true` looks for Node by opening a terminal.
-  "sqltools.useNodeRuntime": "/Applications/RSCode.app/Contents/Resources/bun",
+  "sqltools.useNodeRuntime": "${bun}",
   "sqltools.disableReleaseNotifications": true,
   // No "Connect" in the status bar of every project: the SQLTools view connects.
   "sqltools.showStatusbar": false,
@@ -116,7 +116,7 @@
   "sqltools.disableChordKeybindings": true,
   // sqruff formats SQL.
   "sqltools.formatLanguages": [],
-  // Dockerfiles: dockerfmt (Homebrew) through a generic "CLI as formatter" extension. docker.docker's own formatter
+  // Dockerfiles, except on Windows: dockerfmt through a generic "CLI as formatter" extension. docker.docker's own formatter
   // only strips leading spaces (the extension hard-codes its options). Lint: hadolint, reading the project's
   // .hadolint.yaml.
   "customLocalFormatters.formatters": [{ "command": "dockerfmt", "languages": ["dockerfile"] }],

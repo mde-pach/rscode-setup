@@ -56,7 +56,8 @@ exports.register = (ctx, completion, log) => {
     const folder = uri && vscode.workspace.getWorkspaceFolder(uri);
     if (!folder) throw new Error('run this test again first, it has no failure in this window');
     if (!vscode.workspace.isTrusted) throw new Error('this folder is not trusted');
-    if (!Agent.binary()) throw new Error('Pi is not installed: run `brew install pi-coding-agent`');
+    const missing = Agent.missing();
+    if (missing) throw new Error(missing);
     // It works from the files, not from what is only on screen.
     if (vscode.workspace.textDocuments.some(d => d.isDirty && d.uri.scheme === 'file')) throw new Error('save your files first');
     const label = failure.item.label.replace(/^\$\([\w-]+\) /, ''); // rust-analyzer puts an icon first

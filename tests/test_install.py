@@ -3,12 +3,15 @@
 import json
 import re
 import subprocess
+import tomllib
+from pathlib import Path
 
 import pytest
-from conftest import CONFIG_HOME, REPO
+from conftest import CONFIG_HOME
 
 from rscode_setup.cli import CONFIG, apply
 from rscode_setup.extensions import OWN, installed
+from rscode_setup.platforms import MACOS, WINDOWS, shim
 from rscode_setup.profile import Profile, load_jsonc, read_disabled
 
 
@@ -51,15 +54,15 @@ def test_settings_are_written_and_user_keys_survive(profile: Profile, config: tu
     current = load_jsonc(profile.settings.read_text())
     current["workbench.colorTheme"] = "Mine"
     profile.settings.write_text(json.dumps(current))
-    apply(profile, brew=False, models=False, config_home=CONFIG_HOME)
+    apply(profile, tools=False, config_home=CONFIG_HOME)
     after = load_jsonc(profile.settings.read_text())
     assert after["workbench.colorTheme"] == "Mine"
     assert {k: after[k] for k in settings} == settings
 
 
 def test_apply_is_idempotent(profile: Profile) -> None:
-    apply(profile, brew=False, models=False, config_home=CONFIG_HOME)
-    assert apply(profile, brew=False, models=False, config_home=CONFIG_HOME) == []
+    apply(profile, tools=False, config_home=CONFIG_HOME)
+    assert apply(profile, tools=False, config_home=CONFIG_HOME) == []
 
 
 @pytest.mark.usefixtures("profile")
@@ -67,12 +70,22 @@ def test_user_level_tool_config_is_written() -> None:
     assert (CONFIG_HOME / "ruff" / "ruff.toml").read_text() == (CONFIG / "home" / "ruff" / "ruff.toml").read_text()
 
 
-def test_brewfile_tools_are_installed() -> None:
-    """Extensions call these binaries (shfmt, sqruff, biome…): a missing one fails silently, e.g. no formatting."""
-    out = subprocess.run(
-        ["brew", "bundle", "check", "--no-upgrade", "--file", str(REPO / "Brewfile")],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert out.returncode == 0, out.stdout + out.stderr
+def _tools() -> list[str]:
+    tools = tomllib.loads((CONFIG / "tools.toml").read_text(encoding="utf-8"))["tools"]
+    system = "windows" if WINDOWS else "macos" if MACOS else "linux"
+    return [name for name, spec in tools.items() if isinstance(spec, str) or system in spec["os"]]
+
+
+@pytest.mark.usefixtures("profile")
+def test_tools_run_from_any_folder(tmp_path: Path) -> None:
+    """Extensions call these programs (shfmt, sqruff, biome…): a missing one fails silently, e.g. no formatting. Run
+    from a folder of no project, by the shims an editor finds."""
+    programs = {"llama.cpp": "llama-server", "github:taiki-e/cargo-llvm-cov": "cargo-llvm-cov llvm-cov"}
+    failed: dict[str, str] = {}
+    for tool in _tools():
+        name, *args = programs.get(tool, tool.rpartition("/")[2]).split()
+        command = [str(shim(name)), *args, "--help" if name == "dockerfmt" else "--version"]
+        done = subprocess.run(command, cwd=tmp_path, check=False, capture_output=True, text=True, encoding="utf-8")
+        if done.returncode:
+            failed[tool] = done.stdout + done.stderr
+    assert failed == {}

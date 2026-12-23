@@ -7,24 +7,19 @@
 // GitHub is asked through its CLI, which the setup signs extensions in with (extension-github): one request per remote,
 // as the window opens. Without the CLI, or offline, nothing happens.
 const vscode = require('vscode');
-const fs = require('fs');
 const { execFile } = require('child_process');
+const { find } = require('../../extension-shared/find');
 
 const run = (command, args, cwd) => new Promise(resolve => {
   execFile(command, args, { cwd, timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim()));
 });
-
-function ghBinary() {
-  const candidates = [...(process.env.PATH || '').split(':').map(d => `${d}/gh`), '/opt/homebrew/bin/gh', '/usr/local/bin/gh'];
-  return candidates.find(p => fs.existsSync(p));
-}
 
 // git@github.com:owner/name.git, ssh://git@github.com/owner/name, https://[user@]github.com/owner/name.git
 const GITHUB = /^(?<prefix>https?:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])(?<owner>[^/]+)\/(?<name>[^/]+?)(?<suffix>\.git)?\/?$/;
 
 /** Points each GitHub remote of `folder` (its fetch and push URLs) at its repository's current name. */
 async function update(folder, log) {
-  const gh = ghBinary();
+  const gh = find('gh');
   if (!gh) return [];
   const remotes = await run('git', ['remote'], folder);
   if (!remotes) return [];

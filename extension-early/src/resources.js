@@ -2,10 +2,12 @@
 // extension host (this process) with everything it started (language servers, linters, test runs), and its terminals
 // with what runs in them (rscode's main process starts those). The main process draws every window: it can't be split,
 // and isn't counted.
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 
-const EVERY_MS = 3000;
+const WINDOWS = process.platform === 'win32';
+const EVERY_MS = WINDOWS ? 6000 : 3000; // Windows takes longer to list its processes
 const TOP = 6;
 
 /** `ps` cumulative CPU time ("[[hh:]mm:]ss.cc") in seconds. */
@@ -13,16 +15,58 @@ function seconds(time) {
   return time.split(':').reduce((total, part) => total * 60 + Number(part), 0);
 }
 
+// One PowerShell for the life of the window, as it takes a second to start: a line in, the processes out.
+const LISTER = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
+while ($null -ne [Console]::In.ReadLine()) {
+  Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CommandLine,Name | ForEach-Object {
+    $command = if ($_.CommandLine) { $_.CommandLine -replace '\\s+', ' ' } else { $_.Name }
+    [Console]::Out.WriteLine("$($_.ProcessId) $($_.ParentProcessId) $([long]($_.WorkingSetSize / 1024)) $(($_.KernelModeTime + $_.UserModeTime) / 100000) $command")
+  }
+  [Console]::Out.WriteLine('.')
+}`;
+let lister;
+
+function windowsProcesses() {
+  if (!lister) {
+    const encoded = Buffer.from(LISTER, 'utf16le').toString('base64');
+    lister = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    lister.stdout.setEncoding('utf8');
+    lister.on('error', () => {});
+  }
+  return new Promise(resolve => {
+    let out = '';
+    const done = value => { lister?.stdout.off('data', read); lister?.off('close', gone); resolve(value); };
+    const gone = () => { done(null); lister = undefined; };
+    const read = text => { out += text; if (/^\.\r?$/m.test(out)) done(parse(out, ticks => Number(ticks) / 100)); };
+    lister.stdout.on('data', read);
+    lister.on('close', gone);
+    lister.stdin.write('\n');
+  });
+}
+
+/** Linux's `ps` counts CPU time in whole seconds, too coarse between two samples: the kernel's own count. */
+function linuxSeconds(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' '); // from the third one
+    return (Number(fields[11]) + Number(fields[12])) / 100;
+  } catch { return 0; } // it just ended
+}
+
+function parse(out, time) {
+  const all = new Map();
+  for (const line of out.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+    if (m) all.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), kb: Number(m[3]), cpu: time(m[4]), command: m[5] });
+  }
+  return all;
+}
+
 function processes() {
+  if (WINDOWS) return windowsProcesses();
   return new Promise(resolve => {
     execFile('ps', ['-A', '-o', 'pid=,ppid=,rss=,time=,command='], { maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
-      if (err) return resolve(null);
-      const all = new Map();
-      for (const line of out.split('\n')) {
-        const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
-        if (m) all.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), kb: Number(m[3]), cpu: seconds(m[4]), command: m[5] });
-      }
-      resolve(all);
+      resolve(err ? null : parse(out, seconds));
     });
   });
 }
@@ -30,7 +74,7 @@ function processes() {
 /** A short name: the extension a process comes from, else its program. */
 function nameOf(command, extensionsDir) {
   const at = command.indexOf(extensionsDir);
-  if (at >= 0) return command.slice(at + extensionsDir.length + 1).split('/')[0].replace(/-\d+\.\d+\.\d+.*$/, '');
+  if (at >= 0) return command.slice(at + extensionsDir.length + 1).split(/[\\/]/)[0].replace(/-\d+\.\d+\.\d+.*$/, '');
   const program = path.basename(command.split(' ')[0]);
   return command.includes('bootstrap-exthost') ? 'extension host' : program;
 }
@@ -66,6 +110,7 @@ exports.register = (ctx, vscode) => {
       for (const child of children.get(pid) ?? []) walk(child.pid);
     };
     roots.forEach(walk);
+    if (process.platform === 'linux') for (const p of mine) p.cpu = linuxSeconds(p.pid);
     const elapsed = (now - at) / 1000;
     for (const p of mine) p.percent = at && before.has(p.pid) ? Math.max(0, ((p.cpu - before.get(p.pid)) / elapsed) * 100) : 0;
     before = new Map(mine.map(p => [p.pid, p.cpu]));
@@ -93,6 +138,6 @@ exports.register = (ctx, vscode) => {
   let timer;
   const loop = async () => { await sample().catch(() => {}); timer = setTimeout(loop, EVERY_MS); };
   loop();
-  ctx.subscriptions.push(item, { dispose: () => clearTimeout(timer) });
+  ctx.subscriptions.push(item, { dispose: () => { clearTimeout(timer); lister?.kill(); } });
   return { last: () => last && { ...last, text: item.text } };
 };

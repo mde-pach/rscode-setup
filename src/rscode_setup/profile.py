@@ -2,13 +2,14 @@
 
 import json
 import re
-import shutil
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-APP = Path("/Applications/RSCode.app/Contents/MacOS/rscode")
+from rscode_setup.platforms import APP, APP_FILES
+
+CLI_ENV = {"ELECTRON_RUN_AS_NODE": "1"}
 DISABLED_KEY = "extensionsIdentifiers/disabled"
 
 
@@ -26,9 +27,9 @@ class Profile:
         return self.user_data_dir / "User" / "globalStorage" / "state.vscdb"
 
     def cli(self) -> list[str]:
-        """The rscode command line, pointed at this profile."""
-        binary = shutil.which("rscode") or str(APP)
-        return [binary, "--user-data-dir", str(self.user_data_dir), "--extensions-dir", str(self.extensions_dir)]
+        """The rscode command line, pointed at this profile. Run with CLI_ENV, as rscode's own launcher does."""
+        folders = ["--user-data-dir", str(self.user_data_dir), "--extensions-dir", str(self.extensions_dir)]
+        return [str(APP), str(APP_FILES / "out" / "cli.js"), *folders]
 
 
 _JSONC = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.DOTALL)
