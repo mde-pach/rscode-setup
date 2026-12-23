@@ -81,12 +81,13 @@ jobs:
           MSYS_NO_PATHCONV=1 "$RUNNER_TEMP/setup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART '/MERGETASKS=!runcode'
           ls "$LOCALAPPDATA/Programs/RSCode"
           uv tool install -q pipenv
+          # The runner's default is 3.15, where the mypy and pylint extensions crash (docs/rscode-issues.md E1).
+          cygpath -w "$(ls -d /c/hostedtoolcache/windows/Python/3.13.*/x64 | tail -1)" >> "$GITHUB_PATH"
       - name: pytest
         env:
           CHOSEN: ${{ inputs.args }}
           PART: ${{ matrix.part.args }}
-          LIMIT: --maxfail=3
-        run: eval "uv run pytest -v --tb=short --durations=15 $LIMIT ${CHOSEN:-$PART}"
+        run: eval "uv run pytest -v --tb=short --durations=15 ${CHOSEN:-$PART}"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

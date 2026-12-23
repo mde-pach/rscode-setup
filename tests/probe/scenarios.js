@@ -56,6 +56,9 @@ async function completedRun(command, capMs) {
   return made();
 }
 
+/** A file's path in the folder, with / on every system. */
+const inFolder = uri => path.relative(root(), uri.fsPath).split(path.sep).join('/');
+
 /** Until a formatter answers for the file: one whose language server is still starting has none yet. */
 const formatterReady = doc => until(async () => ((await vscode.commands.executeCommand('vscode.executeFormatDocumentProvider', doc.uri, { tabSize: 2, insertSpaces: true })) || []).length > 0, 15000);
 
@@ -81,7 +84,7 @@ function diag(d) {
  *  message. Returns the test's states. */
 async function clickFailure({ file, discovered, label, command }) {
   await open(file);
-  await knownTests(tests => tests.some(t => t.label.endsWith(discovered)), 20000);
+  await knownTests(tests => tests.some(t => t.label.endsWith(discovered)), 60000); // rust-analyzer on a busy machine
   const { results } = await completedRun('testing.runCurrentFile', 30000);
   const trail = (items, above) => items.flatMap(i => [[...above, i], ...trail(i.children, [...above, i])]);
   const chain = trail(results, []).find(c => !c.at(-1).children.length && c.at(-1).label.endsWith(label));
@@ -442,7 +445,7 @@ module.exports = {
     if (missing().length) throw new Error(`never reported: ${JSON.stringify(missing())}, got ${JSON.stringify(all())}`);
     const out = { diagnostics: {}, processes: children(),
       active: vscode.extensions.all.filter(e => e.isActive && !e.packageJSON.isBuiltin).map(e => e.id.toLowerCase()) };
-    for (const d of docs) out.diagnostics[path.relative(root(), d.uri.fsPath)] = vscode.languages.getDiagnostics(d.uri).map(diag);
+    for (const d of docs) out.diagnostics[inFolder(d.uri)] = vscode.languages.getDiagnostics(d.uri).map(diag);
     return out;
   },
 
@@ -743,7 +746,7 @@ module.exports = {
   /** Files each glob finds, as devkit's per-folder enabling searches them. */
   async findFiles({ globs }) {
     const out = {};
-    for (const glob of globs) out[glob] = (await vscode.workspace.findFiles(glob, '**/node_modules/**', 5)).map(u => path.relative(root(), u.fsPath));
+    for (const glob of globs) out[glob] = (await vscode.workspace.findFiles(glob, '**/node_modules/**', 5)).map(u => inFolder(u));
     return out;
   },
 
@@ -787,10 +790,12 @@ module.exports = {
     for (const name of names) {
       const line = document.getText().split('\n').findIndex(t => /def test_/.test(t) && t.includes(name));
       const at = new vscode.Position(line, document.lineAt(line).text.indexOf(`${name}:`) + 1);
-      const definitions = await until(async () => {
-        const found = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', document.uri, at);
-        return found?.length && found;
-      }, names.indexOf(name) ? 3000 : 30000, 200) || [];
+      // Until ty has read the test's files, made a moment ago, it answers with the parameter itself.
+      let definitions = [];
+      await until(async () => {
+        definitions = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', document.uri, at) || [];
+        return definitions.some(d => String(d.uri ?? d.targetUri) !== String(document.uri) || (d.range ?? d.targetRange).start.line !== line);
+      }, names.indexOf(name) ? 10000 : 30000, 200);
       const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', document.uri, at);
       out[name] = {
         definitions: definitions.map(d => {

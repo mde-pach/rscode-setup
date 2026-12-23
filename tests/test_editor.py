@@ -109,7 +109,7 @@ FORMATTERS = {
     "a.css": "biomejs.biome",
     "a.toml": "tombi-toml.tombi",
     "a.sh": "mkhl.shfmt",
-    "Dockerfile": "jkillian.custom-local-formatters",
+    **({} if WINDOWS else {"Dockerfile": "jkillian.custom-local-formatters"}),  # dockerfmt has no Windows build
     "a.sql": "quary.sqruff",
     "a.md": "rvben.rumdl",
     "a.yaml": "redhat.vscode-yaml",

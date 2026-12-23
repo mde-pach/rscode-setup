@@ -258,14 +258,32 @@ class SharedWindow:
             for child in self.folder.iterdir():
                 if child.is_dir() and not child.is_symlink():
                     shutil.rmtree(child, ignore_errors=True)  # a tool may still be writing: emptied again below
-                else:
+                elif not WINDOWS:
                     child.unlink()
             if self.app:
                 self._send({"reload": True}, 60, {})
-            shutil.rmtree(self.folder)
-            self.folder.mkdir()
+            self._clear()
         self.dirty = True
         return self.folder
+
+    def _clear(self) -> None:
+        """Windows removes no folder a program is in, as the window's are, nor a file one still has open."""
+        if not WINDOWS:
+            shutil.rmtree(self.folder)
+            self.folder.mkdir()
+            return
+        deadline = time.monotonic() + 30
+        while left := list(self.folder.iterdir()):
+            for child in left:
+                if child.is_dir() and not child.is_junction():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    with contextlib.suppress(OSError):
+                        child.unlink()
+            if time.monotonic() > deadline:
+                msg = f"still in use after 30 s: {[str(p) for p in left]}"
+                raise RuntimeError(msg)
+            time.sleep(0.1)
 
     def run(self, scenario: str, args: Mapping[str, object], timeout_s: float) -> Run:
         tail = LogTail(self.profile.user_data_dir / "logs", self.notes)
@@ -400,6 +418,11 @@ EXPECTED_ERRORS = (
     "Cannot trigger test discovery as a valid interpreter is not selected",
     # The Python extension logs a save during a running test discovery as an error; it just skips the second one.
     "Test discovery already in progress, not starting a new one",
+    # The client waits 2 s for its server to end, as a window closes or reloads: longer on a busy machine.
+    "Stopping server timed out",
+    "Stopping the server timed out",
+    # Biome lists its log folder before its first server has made it: the first time Biome runs on a machine.
+    "Error reading the log directory/files",
     # The environment finder (PET) warns that it falls back to a slower lookup in the miniforge base env.
     "Unable to find conda package Python in",
 )
@@ -417,6 +440,26 @@ KNOWN_NOTIFICATIONS = (
 BIOME_RECONNECTS = ("Server initialization failed.", "biome client: couldn't create connection to server.")
 
 
+def _harmless(log: str, before: str, message: str, following: str) -> bool:
+    """An error that a normal end or reload of a window causes, told by its log or the lines around it."""
+    biome = "biome" in log.lower()
+    return (
+        # An activation the shutdown (or the reload) of its extension host interrupted, not one that failed.
+        (message.startswith("Activating extension") and following.endswith("Canceled: Canceled"))
+        # A list (GitHub's, SQLTools', lldb-dap's modules) still loading when its session or its window went away.
+        or (message.startswith("Unable to refresh tree view") and message.endswith(": Canceled"))
+        or message.startswith("extension activation failed [Canceled")  # the same, as the Python extension logs it
+        # The host logs "read error" whenever a debug adapter's output closes before it let go of the ended session
+        # (extHostDebugService's ExecutableDebugAdapter): both orders are normal once the session is over.
+        or (message == "Error: read error" and "LLDB-DAP" in log and "exited with code" in before + following)
+        # Biome's servers share a daemon that quits with its last client: a window reloaded right then connects to it as
+        # it goes away (-32097, connection disposed), and its client starts again 0.2 s later.
+        or (biome and message.startswith(BIOME_RECONNECTS) and "connection got disposed" in following)
+        # Biome removes the copy of its program it ran while that one is still ending, which Windows refuses.
+        or (WINDOWS and "EPERM" in message and ", rm " in message and "biomejs.biome" in message)
+    )
+
+
 def unexpected_errors(log: str, text: str) -> list[str]:
     """`[error]` lines of a log of rscode's or an extension's, minus EXPECTED_ERRORS."""
     if log.endswith("Deno Language Server.log"):  # everything its server says goes to stderr, logged at error level
@@ -427,23 +470,7 @@ def unexpected_errors(log: str, text: str) -> list[str]:
         m = re.search(r"\[error\]\s*(\S.*)", line)
         if not m or m[1].startswith(("at ", "}", "{", "-", "...", "^", "Require stack", "cause:", "code:")):
             continue
-        # An activation the shutdown (or the reload) of its extension host interrupted, not one that failed.
-        if m[1].startswith("Activating extension") and following.endswith("Canceled: Canceled"):
-            continue
-        # A list (GitHub's, SQLTools', lldb-dap's modules) still loading when its session or its window went away.
-        if m[1].startswith("Unable to refresh tree view") and m[1].endswith(": Canceled"):
-            continue
-        if m[1].startswith("extension activation failed [Canceled"):  # the same, as the Python extension logs it
-            continue
-        # The host logs "read error" whenever a debug adapter's output closes before it let go of the ended session
-        # (extHostDebugService's ExecutableDebugAdapter): both orders are normal once the session is over.
-        if m[1] == "Error: read error" and "LLDB-DAP" in log and "exited with code" in before + following:
-            continue
-        # Biome's servers share a daemon that quits with its last client: a window reloaded right then connects to it as
-        # it goes away (-32097, connection disposed), and its client starts again 0.2 s later.
-        if "biome" in log.lower() and m[1].startswith(BIOME_RECONNECTS) and "connection got disposed" in following:
-            continue
-        if not any(e in m[1] for e in EXPECTED_ERRORS):
+        if not _harmless(log, before, m[1], following) and not any(e in m[1] for e in EXPECTED_ERRORS):
             found.append(f"{log}: {m[1][:200]}")
     return found
 

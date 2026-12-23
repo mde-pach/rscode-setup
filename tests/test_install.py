@@ -66,7 +66,11 @@ def test_user_level_tool_config_is_written() -> None:
 def test_tools_run_from_any_folder(applied: Setup, tmp_path: Path) -> None:
     """Extensions call these programs (shfmt, sqruff, biome…): a missing one fails silently, e.g. no formatting. Run
     from a folder of no project, by the shims an editor finds."""
-    programs = {"llama.cpp": "llama-server", "github:taiki-e/cargo-llvm-cov": "cargo-llvm-cov llvm-cov"}
+    programs = {
+        "llama.cpp": "llama-server",
+        "conda:lldb": "lldb-dap",
+        "github:taiki-e/cargo-llvm-cov": "cargo-llvm-cov llvm-cov",
+    }
     failed: dict[str, str] = {}
     for tool in (t.name for t in applied.recipe.tools()):
         name, *args = programs.get(tool, tool.rpartition("/")[2]).split()

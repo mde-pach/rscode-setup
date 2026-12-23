@@ -34,6 +34,9 @@ def program(command: tuple[str, ...]) -> list[str]:
 
 
 def setup(folder: Path, *command: str) -> None:
+    if WINDOWS and command[:2] == ("bun", "install"):
+        # Bun links the packages to its cache, and Node takes the cache's path for theirs: no other package is found.
+        command = (*command, "--backend=copyfile")
     subprocess.run(program(command), cwd=folder, env=user_env(), check=True, capture_output=True)
 
 

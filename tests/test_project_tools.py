@@ -5,6 +5,7 @@ that don't exclude each other share a project, and so one launch; each test look
 """
 
 import json
+import os
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import Run
 from projects import copy, setup, user_env
+from setup import WINDOWS
 
 pytestmark = pytest.mark.editor
 
@@ -130,7 +132,7 @@ QUESTION = "This project formats with"
 def _saved(
     live: Callable, root: Path, files: tuple[str, ...], *, accept: bool, expected: tuple[str, ...] = ()
 ) -> tuple[Run, dict]:
-    path = f"{root}/node_modules/.bin:{user_env()['PATH']}"
+    path = os.pathsep.join([str(root / "node_modules" / ".bin"), user_env()["PATH"]])
     r = live(root, (), files, save_files=True, accept=accept, env={"PATH": path}, expected_notifications=expected)
     return r, {file: (saved["formatter"], saved["text"]) for file, saved in r.result["saved"].items()}
 
@@ -192,6 +194,12 @@ def _direnv_allowed(folder: Path) -> str:
     return next(line.rsplit(" ", 1)[1] for line in out.stdout.splitlines() if line.startswith("Found RC allowed"))
 
 
+def _envrc(folder: Path) -> str:
+    """As rscode names it: direnv allows a path as it is written, and rscode writes a Windows drive in lower case."""
+    path = str(folder.resolve() / ".envrc")
+    return path[0].lower() + path[1:] if WINDOWS else path
+
+
 TERMINAL = {"PROBE_TERMINAL_ENV": "GREETING,FROM_DIRENV"}  # set by mise.toml, by .envrc
 
 
@@ -202,7 +210,7 @@ def allowed(live: Callable, tmp_path_factory: pytest.TempPathFactory) -> Iterato
     for fixture in ("tasks", "astro-site", "mise-env", "direnv"):
         copy(fixture, root)
     setup(root, "mise", "trust", "--quiet")
-    setup(root, "direnv", "allow", ".")
+    setup(root, "direnv", "allow", _envrc(root))
     try:
         # direnv's own prompt (direnv.restart.automatic is off by default): other extensions see the .envrc variables
         # once restarted.
@@ -212,7 +220,7 @@ def allowed(live: Callable, tmp_path_factory: pytest.TempPathFactory) -> Iterato
         yield live(root, watch, files, sources=("ts",), tasks=True, env=TERMINAL, expected_notifications=(restart,))
     finally:
         setup(root, "mise", "trust", "--untrust", "--quiet")
-        setup(root, "direnv", "deny", ".")
+        setup(root, "direnv", "deny", _envrc(root))
 
 
 def test_mise_tasks_and_env_apply_where_the_user_trusted_mise(allowed: Run) -> None:

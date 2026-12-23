@@ -69,7 +69,7 @@ def test_a_missing_environment_is_created_and_selected(editor: Callable, project
     r = editor(root, "pythonEnv", file="a.py", created=True, capMs=60000)
     selected = r.result["resolved"]
     assert selected["version"] == "3.13", "the project's pin"
-    assert selected["executable"].startswith(str(root)) or tool in ("poetry", "pipenv")
+    assert Path(selected["executable"]).is_relative_to(root) or tool in ("poetry", "pipenv")
     assert not _imports(selected["executable"], "six"), "no package is installed"
 
 

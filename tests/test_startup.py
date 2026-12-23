@@ -1,5 +1,6 @@
 """Start-up time budgets: from launch to a usable window, and to each language tool's first diagnostic."""
 
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -13,6 +14,8 @@ Make = Callable[[str], Path]
 
 # Budgets about 1.5x what was measured on an M-series Mac (2026-12-21; two runs, within 10%): a regression (a slow
 # extension, a tool started twice) shows up, ordinary noise doesn't.
+# GitHub's machines are slower, by how much varies: there, only a start several times too long shows.
+SLOWER = 5 if os.environ.get("CI") else 1
 READY_MS = 3000  # measured 1.7-2.0 s: the window and extension host up, extensions activated on start-up
 # fixture, file, {source: budget for its first diagnostic in ms}
 STACKS = {
@@ -32,5 +35,5 @@ def test_startup_budget(editor: Callable, workspace: Make, shared_window: Shared
     ready = r.result["ready"] - launched
     first = {s: round(t - launched) for s, t in r.result["first"].items()}
     assert set(first) == set(sources), f"no diagnostic from {set(sources) - set(first)}"
-    assert ready <= READY_MS, f"window ready after {ready:.0f} ms"
-    assert {s: t for s, t in first.items() if t > sources[s]} == {}, f"budgets {sources}"
+    assert ready <= READY_MS * SLOWER, f"window ready after {ready:.0f} ms"
+    assert {s: t for s, t in first.items() if t > sources[s] * SLOWER} == {}, f"budgets {sources}"
