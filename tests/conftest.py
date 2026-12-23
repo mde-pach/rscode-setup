@@ -587,7 +587,7 @@ def live(profile: Profile, tmp_path_factory: pytest.TempPathFactory) -> Callable
         # A tool's own prompts the test expects (direnv asking to allow an .envrc): each must show, and nothing else.
         problems = r.problems()
         for expected in expected_notifications:
-            assert any(expected in p for p in problems), f"expected notification {expected!r}"
+            assert any(expected in p for p in problems), f"expected notification {expected!r}, got {problems}"
         unexpected = [p for p in problems if not any(e in p for e in expected_notifications)]
         assert unexpected == [], "errors logged or shown as notifications during the run"
         return r

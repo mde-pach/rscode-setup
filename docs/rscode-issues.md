@@ -264,6 +264,20 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
   running test's links as "Running…".
 - **Fix in rscode:** draw the running state with the spin animation, as `activity.rs` does for its badge.
 
+## 21. An extension that looks for a package the project doesn't have gets one downloaded from npm
+
+- **What happens:** extensions find the project's own copy of their tool with `require.resolve(name, { paths })`, and take
+  the error as "not there". In rscode there is no error: the package's latest version is downloaded from npm into Bun's
+  cache, and the extension runs it. Seen with Oxc in a project that has `oxfmt` only: `oxlint` was downloaded, and its
+  server crashed at each start, as Bun leaves out its native part ("Cannot find native binding", 1.151.0.5, 2026-12-23,
+  on Linux and Windows).
+- **Effect:** code nobody chose runs, at a version nobody pinned, and the extension's own fallback never does.
+- **Cause:** Bun's auto-install, on by default where no folder above has a `node_modules`. Reproduced in rscode's Bun
+  alone; with `--no-install` it throws as Node does.
+- **Workaround:** `extension-early/src/ownpackages.js` refuses the lookup when no `node_modules` has the package.
+- **Fix in rscode:** start the extension host with `--no-install`.
+- **Tracked by:** `tests/test_ownpackages.py`.
+
 # Extension issues (not rscode)
 
 ## E1. ms-python.mypy-type-checker 2026.6.0 and 2026.8.0 on Open VSX miss a bundled module

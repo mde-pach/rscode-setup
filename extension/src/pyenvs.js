@@ -10,7 +10,7 @@
 // - poetry: `poetry env use <.python-version>` (or `poetry env activate` without one). POETRY_VIRTUALENVS_USE_POETRY_PYTHON
 //   stops poetry from asking the `python` on PATH first, which fails under pyenv when .python-version names a version
 //   pyenv doesn't have (measured).
-// - pipenv: `pipenv --python <[requires] python_version or .python-version>`.
+// - pipenv: `pipenv --python <[requires] python_version or .python-version>`, as `uv python find` finds it.
 // - hatch, conda (environment.yml) and pixi create an environment only together with its packages: a message instead.
 // Only in trusted workspaces, only when the active interpreter is a global one (not an environment).
 
@@ -92,7 +92,9 @@ async function create(tool, dir) {
     }
     case 'pipenv': {
       const version = toml(read(dir, 'Pipfile')).requires?.python_version || pin(dir);
-      await must('pipenv', version ? ['--python', version] : ['--python', '3']);
+      // pipenv finds a version on PATH or through pyenv only: uv knows those it installed too.
+      const found = await run('uv', ['python', 'find', '--no-project', version || '3'], dir);
+      await must('pipenv', ['--python', (found.code === 0 && found.out.trim()) || version || '3']);
       return must('pipenv', ['--py']);
     }
   }

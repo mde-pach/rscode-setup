@@ -20,7 +20,10 @@ def user_env() -> dict[str, str]:
     leaked = {"VIRTUAL_ENV", "UV_RUN_RECURSION_DEPTH", "PYTHONHOME"}
     venv_bin = Path(os.environ.get("VIRTUAL_ENV", "")) / ("Scripts" if WINDOWS else "bin")
     path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if Path(p) != venv_bin)
-    return {**{k: v for k, v in os.environ.items() if k not in leaked}, "PATH": path}
+    # Nor what says this is a CI machine: there, mise trusts every project, which no user's machine does.
+    ci = ("CI", "GITHUB_", "RUNNER_")
+    kept = {k: v for k, v in os.environ.items() if k not in leaked and not k.startswith(ci)}
+    return {**kept, "PATH": path}
 
 
 def copy(fixture: str, target: Path) -> Path:

@@ -15,9 +15,11 @@ const resources = require('./resources');
 const fixturehover = require('./fixturehover');
 const typeerrors = require('./typeerrors');
 const manifests = require('./manifests');
+const ownpackages = require('./ownpackages');
 
 exports.activate = ctx => {
   const log = message => console.error(`devkit-early: ${message}`);
+  ownpackages.register(ctx);
   register(ctx, vscode, log);
   lazytests.register(ctx, vscode);
   runlenses.register(ctx, vscode);

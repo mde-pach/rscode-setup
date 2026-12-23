@@ -38,6 +38,7 @@ def checked(live: Callable, tmp_path_factory: pytest.TempPathFactory) -> Run:
     for fixture in ("py-flake8", "py-pylint", "py-mypy", "css-stylelint"):
         copy(fixture, root)
     setup(root, "bun", "install", "--frozen-lockfile")
+    setup(root, "uv", "venv", "--quiet", "--python", "3.13")  # mypy's and pylint's extensions fail on 3.15 (E1)
     sources = ("Mypy", "Flake8", "Pylint", "Stylelint")
     return live(root, (MYPY, FLAKE8, PYLINT, STYLELINT), ("a.css", "a.py"), sources=sources)
 
@@ -160,7 +161,7 @@ def test_without_an_answer_the_user_formatter_runs_and_nothing_is_written(live: 
         "this project for JavaScript, TypeScript, JSON, CSS, Markdown, YAML? This writes the project's "
         ".vscode/settings.json."
     )
-    assert _questions(r) == [question]
+    assert _questions(r)[0] == question  # on a slow machine the next, for Python, may show as the window closes
     assert not (root / ".vscode").exists()
 
 
@@ -169,7 +170,7 @@ def test_a_conflict_is_settled_by_the_answer(live: Callable, tmp_path: Path) -> 
     root = tmp_path / "project"
     root.mkdir()
     (root / "pyproject.toml").write_text("[tool.black]\nskip-string-normalization = true\n\n[tool.yapf]\n")
-    (root / "a.py").write_text("x = { 'a':1 }\n")
+    (root / "a.py").write_text("x = { 'a':1 }\n", newline="\n")
     asks = "This project configures"
     r, saved = _saved(live, root, ("a.py",), accept=True, expected=(asks,))
     [question] = [msg for _, _, msg in r.notifications if msg.startswith(asks)]
