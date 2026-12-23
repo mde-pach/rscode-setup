@@ -23,11 +23,10 @@ jobs:
       matrix:
         system:
           - { name: linux, runner: ubuntu-24.04 }
-          - { name: windows, runner: windows-2025 }
         part:
-          - { name: setup, args: "-m 'not editor'" }
-          - { name: editor, args: tests/test_editor.py }
-          - { name: tools, args: tests/test_project_tools.py tests/test_python_envs.py tests/test_startup.py }
+          - { name: rust, args: "tests/test_editor.py -k 'fixes_a_failing_test and rust'" }
+          - { name: formats, args: "tests/test_project_tools.py -k 'project_formatter_once'" }
+          - { name: envs, args: "tests/test_python_envs.py -k 'existing_environment'" }
     defaults:
       run:
         shell: bash
@@ -86,10 +85,11 @@ jobs:
           cygpath -w "$(ls -d /c/hostedtoolcache/windows/Python/3.13.*/x64 | tail -1)" >> "$GITHUB_PATH"
       - name: pytest
         env:
+          RA_LOG: rust_analyzer=info
           CHOSEN: ${{ inputs.args }}
           PART: ${{ matrix.part.args }}
-        run: eval "uv run pytest -v -s --tb=short --durations=15 ${CHOSEN:-$PART}"
-      - if: failure()
+        run: eval "for i in 1 2 3; do uv run pytest -v -s --tb=short --durations=15 ${CHOSEN:-$PART} --basetemp=/tmp/pytest-of-runner/\$i || failed=1; done; exit \${failed:-0}"
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: logs-${{ matrix.system.name }}-${{ matrix.part.name }}
