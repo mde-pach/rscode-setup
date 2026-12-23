@@ -1,9 +1,11 @@
 import contextlib
 import json
+import os
 import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 import warnings
 from collections.abc import Callable, Iterator, Mapping
@@ -598,4 +600,5 @@ def live(profile: Profile, tmp_path_factory: pytest.TempPathFactory) -> Callable
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """On GitHub, say why a test failed at once: a job stopped at its time limit prints no summary."""
     if report.failed and os.environ.get("CI"):
-        print(f"\n---- {report.nodeid} ({report.when}, {report.duration:.0f} s)\n{report.longreprtext}", flush=True)
+        sys.stdout.write(f"\n---- {report.nodeid} ({report.when}, {report.duration:.0f} s)\n{report.longreprtext}\n")
+        sys.stdout.flush()
