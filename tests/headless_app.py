@@ -27,7 +27,18 @@ def _run(*command: str | Path) -> str:
 
 
 def build(cache: Path) -> tuple[Path, Path]:
-    """(app binary, library), made again when the installed rscode or the library's source changes."""
+    """(app binary, library), made again when the installed rscode or the library's source changes.
+
+    One run at a time: another one started meanwhile waits, then uses the same copy."""
+    import fcntl  # noqa: PLC0415 -- not on Windows
+
+    cache.mkdir(parents=True, exist_ok=True)
+    with (cache / "headless.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _build(cache)
+
+
+def _build(cache: Path) -> tuple[Path, Path]:
     bundle = APP.parents[2]
     folder = cache / "headless"
     copy, library, stamp = folder / bundle.name, folder / "headless.dylib", folder / "stamp"
