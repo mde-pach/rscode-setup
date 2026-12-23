@@ -1,6 +1,6 @@
 // Runs Pi (https://pi.dev), an open source coding agent, on a failing test: it reads, edits and runs the test until it
-// passes. It works on a copy of the project, in a sandbox (Anthropic's sandbox-runtime, over macOS's own): it can write to
-// the copy only, and reach no network but this computer, where the model answers. The project itself is not touched here.
+// passes. It works on a copy of the project, in a sandbox (Anthropic's sandbox-runtime, over macOS's own or bubblewrap): it
+// can write to the copy only, and reach no network but this computer (macOS) or the model on it (Linux). The project itself is not touched here.
 const { spawn } = require('child_process');
 const { createHash } = require('crypto');
 const fs = require('fs');
@@ -15,6 +15,7 @@ const SECRETS = ['.ssh', '.aws', '.gnupg', '.netrc', '.config/gh', '.config/gclo
 const SKIPPED = new Set(['.git', 'node_modules', '.venv', 'venv', 'target', '__pycache__', '.pytest_cache', '.ruff_cache', '.vite', 'dist']);
 // The model's makers' advice (without the randomness of a seed): at 0, it repeats a command that fails without end.
 const SAMPLING = { temperature: 0.7, top_p: 0.8, seed: 1 };
+const LINUX = process.platform === 'linux';
 const MAX_FILE = 2e6;
 const MAX_OUTPUT = 6000; // characters of a test run shown to the model: the end holds the error
 
@@ -110,6 +111,20 @@ module.exports = pi => pi.on('tool_call', ({ input }, { cwd }) => {
 });
 `;
 
+/** Linux gives the sandbox a network of its own, where 127.0.0.1 is the sandbox and nothing listens. The way out is
+ * sandbox-runtime's proxy, which lets the model's port through (`allowedDomains`) but which programs don't use for
+ * 127.0.0.1: this makes the model answer there, at its usual address, for as long as `command` runs. */
+const RELAY = String.raw`
+address="\${HTTP_PROXY%/}"; address="\${address#*://}"
+login=; case "$address" in *@*) login=",proxyauth=\${address%@*}";; esac
+socat "TCP-LISTEN:$MODEL,bind=127.0.0.1,fork,reuseaddr" "PROXY:localhost:127.0.0.1:$MODEL,proxyport=\${address##*:}$login" &
+for _ in {1..100}; do (exec 3<>"/dev/tcp/127.0.0.1/$MODEL") 2>/dev/null && break; sleep 0.05; done
+`.replaceAll('\\$', '$');
+
+function withModel(command, port) {
+  return `MODEL=${port}${RELAY}${command}`;
+}
+
 class Agent {
   constructor(log) {
     this.log = log;
@@ -122,15 +137,15 @@ class Agent {
     // The sandbox needs an administrator there, for an account and firewall rules of the whole machine: not ours to add.
     if (process.platform === 'win32') return 'it needs a sandbox, which Windows does not have: choose Claude for "Fix a failing test" in the model card';
     if (!Agent.binary()) return 'Pi is not installed: run `mise use -g pi`';
-    const tools = process.platform === 'linux' ? ['bwrap', 'socat', 'rg'].filter(t => !find(t)) : [];
+    const tools = LINUX ? ['bwrap', 'socat', 'rg'].filter(t => !find(t)) : [];
     return tools.length ? `the sandbox needs ${tools.join(', ')}: install the packages bubblewrap, socat and ripgrep` : undefined;
   }
 
   /** Runs a command in the sandbox: its output and exit code; `code` is null when stopped. */
-  async sandboxed(command, { cwd, work, env = {}, signal, onLine }) {
+  async sandboxed(command, { cwd, work, env = {}, signal, onLine, model }) {
     const { SandboxManager } = require('@anthropic-ai/sandbox-runtime');
     const config = {
-      network: { allowedDomains: [], deniedDomains: [], allowLocalBinding: true },
+      network: { allowedDomains: LINUX && model ? [`127.0.0.1:${model}`] : [], deniedDomains: [], allowLocalBinding: true },
       filesystem: { denyRead: SECRETS.map(s => path.join(os.homedir(), s)), allowWrite: [work], denyWrite: [] },
     };
     if (!SandboxManager.getConfig()) {
@@ -139,8 +154,8 @@ class Agent {
       const before = signals.map(s => process.listeners(s));
       await SandboxManager.initialize(config);
       signals.forEach((s, i) => process.listeners(s).filter(l => !before[i].includes(l)).forEach(l => process.removeListener(s, l)));
-    }
-    const wrapped = await SandboxManager.wrapWithSandbox(command, '/bin/bash', config);
+    } else await SandboxManager.updateConfig(config); // the copy's folder and the model's port are this run's
+    const wrapped = await SandboxManager.wrapWithSandbox(LINUX && model ? withModel(command, model) : command, '/bin/bash', config);
     return new Promise((resolve, reject) => {
       const child = spawn('/bin/bash', ['-c', wrapped], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, TMPDIR: work, ...env } });
@@ -200,7 +215,7 @@ class Agent {
       const args = ['-p', '--mode', 'json', '--session-dir', path.join(agentDir, 'sessions'), '--offline', '-na', '-nc', '-ns', '-ne', '-e', pathsFile, '--no-mcp', '--model', `local/${model}`];
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
       const ask = text => this.sandboxed([Agent.binary(), ...args, text].map(quote).join(' '), {
-        cwd: run.cwd, work, env: { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1' }, signal: deadline,
+        cwd: run.cwd, work, env: { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1' }, signal: deadline, model: new URL(url).port,
         onLine: line => {
           let event;
           try { event = JSON.parse(line); } catch { return; }
