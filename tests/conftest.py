@@ -473,6 +473,7 @@ def _harmless(log: str, before: str, message: str, following: str) -> bool:
         # Biome's servers share a daemon that quits with its last client: a window reloaded right then connects to it as
         # it goes away (-32097, connection disposed), and its client starts again 0.2 s later.
         or (biome and message.startswith(BIOME_RECONNECTS) and "connection got disposed" in following)
+        or (biome and message == "Sending request failed." and "Code: -32097" in before)
         # The Python extension gave up on a Python that GitHub's Windows machines come with: too slow to answer.
         or ("Command failed" in message and "hostedtoolcache" in message and "get_output_via_markers.py" in message)
         # What the same extension calls the Python of GitHub's Windows machines.
