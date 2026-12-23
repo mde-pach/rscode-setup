@@ -65,7 +65,7 @@ def test_a_debugger_that_dies_during_its_session_is_an_error() -> None:
     assert len(unexpected_errors("LLDB-DAP.log", f"[info] Starting debug session\n{CLOSED}")) == 1
 
 
-# What the Python extension does on Windows: a server, whose reader takes a turn for each message, and goes at the close.
+# What the Python extension does on Windows: a server, whose reader takes a turn for each message, gone at the close.
 PIPE_SERVER = """
 const { EventEmitter } = require('events');
 const [source, held, name, count] = process.argv.slice(1);
