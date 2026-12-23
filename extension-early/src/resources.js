@@ -18,9 +18,10 @@ function seconds(time) {
 // One PowerShell for the life of the window, as it takes a second to start: a line in, the processes out.
 const LISTER = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
 while ($null -ne [Console]::In.ReadLine()) {
-  Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CommandLine,Name | ForEach-Object {
+  Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CreationDate,CommandLine,Name | ForEach-Object {
     $command = if ($_.CommandLine) { $_.CommandLine -replace '\\s+', ' ' } else { $_.Name }
-    [Console]::Out.WriteLine("$($_.ProcessId) $($_.ParentProcessId) $([long]($_.WorkingSetSize / 1024)) $(($_.KernelModeTime + $_.UserModeTime) / 100000) $command")
+    $born = if ($_.CreationDate) { [long]($_.CreationDate.ToUniversalTime().Ticks / 10000) } else { 0 }
+    [Console]::Out.WriteLine("$($_.ProcessId) $($_.ParentProcessId) $([long]($_.WorkingSetSize / 1024)) $(($_.KernelModeTime + $_.UserModeTime) / 100000)/$born $command")
   }
   [Console]::Out.WriteLine('.')
 }`;
@@ -37,7 +38,7 @@ function windowsProcesses() {
     let out = '';
     const done = value => { lister?.stdout.off('data', read); lister?.off('close', gone); resolve(value); };
     const gone = () => { done(null); lister = undefined; };
-    const read = text => { out += text; if (/^\.\r?$/m.test(out)) done(parse(out, ticks => Number(ticks) / 100)); };
+    const read = text => { out += text; if (/^\.\r?$/m.test(out)) done(parse(out, ticks => parseFloat(ticks) / 100)); };
     lister.stdout.on('data', read);
     lister.on('close', gone);
     lister.stdin.write('\n');
@@ -57,9 +58,26 @@ function parse(out, time) {
   const all = new Map();
   for (const line of out.split('\n')) {
     const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
-    if (m) all.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), kb: Number(m[3]), cpu: time(m[4]), command: m[5] });
+    if (m) all.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), kb: Number(m[3]), cpu: time(m[4]), born: Number(m[4].split('/')[1] ?? 0), command: m[5] });
   }
   return all;
+}
+
+/** `roots` and everything they started. Windows keeps the number of a parent that ended, and gives it to another
+ *  program: a process older than its parent isn't its child. */
+function tree(all, roots) {
+  const children = new Map();
+  for (const p of all.values()) {
+    if (p.born >= (all.get(p.ppid)?.born ?? 0)) (children.get(p.ppid) ?? children.set(p.ppid, []).get(p.ppid)).push(p);
+  }
+  const mine = new Map();
+  const walk = pid => {
+    if (mine.has(pid) || !all.has(pid)) return;
+    mine.set(pid, all.get(pid));
+    for (const child of children.get(pid) ?? []) walk(child.pid);
+  };
+  roots.forEach(walk);
+  return [...mine.values()];
 }
 
 function processes() {
@@ -86,6 +104,8 @@ const pad = (text, length) => text.padStart(length, PAD);
 // One unit, so it doesn't switch between MB and GB either.
 const shortSize = kb => `${pad((kb / 1024 / 1024).toFixed(2), 5)} GB`;
 
+exports.parse = parse;
+exports.tree = tree;
 exports.register = (ctx, vscode) => {
   const item = vscode.window.createStatusBarItem('a-devkit.early.resources', vscode.StatusBarAlignment.Right, -1000);
   item.name = 'This window\'s CPU and memory';
@@ -99,17 +119,7 @@ exports.register = (ctx, vscode) => {
     if (!all) return;
     const now = Date.now();
     const roots = [process.pid, ...(await Promise.all(vscode.window.terminals.map(t => t.processId))).filter(Boolean)];
-    const children = new Map();
-    for (const p of all.values()) (children.get(p.ppid) ?? children.set(p.ppid, []).get(p.ppid)).push(p);
-    const mine = [];
-    const seen = new Set();
-    const walk = pid => {
-      if (seen.has(pid) || !all.has(pid)) return;
-      seen.add(pid);
-      mine.push(all.get(pid));
-      for (const child of children.get(pid) ?? []) walk(child.pid);
-    };
-    roots.forEach(walk);
+    const mine = tree(all, roots);
     if (process.platform === 'linux') for (const p of mine) p.cpu = linuxSeconds(p.pid);
     const elapsed = (now - at) / 1000;
     for (const p of mine) p.percent = at && before.has(p.pid) ? Math.max(0, ((p.cpu - before.get(p.pid)) / elapsed) * 100) : 0;

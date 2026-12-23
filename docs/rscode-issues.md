@@ -326,11 +326,12 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
 
 ## E5. biomejs.biome shows "Pending response rejected since connection got disposed" after a quick reload
 
-- **What happens:** now and then, a window reloaded within seconds of opening shows up to three such errors. Biome works
-  0.2 s later. Dismiss them. devkit reloads a folder's window once, on its first open, so it can happen there too.
+- **What happens:** now and then, a window reloaded within seconds of opening shows up to four such errors, or `EPIPE:
+  broken pipe, write`. Biome works 0.2 s later. Dismiss them. devkit reloads a folder's window once, on its first open, so it can happen there too.
 - **Cause (from the logs, not traced in Biome's code):** all Biome servers share one background process, which quits with
   its last client. The reloaded window connects while it is quitting, and Biome's client starts again by itself.
-- **Tests:** `KNOWN_NOTIFICATIONS` and `BIOME_RECONNECTS` in `tests/conftest.py` accept these messages.
+- **Tests:** `KNOWN_NOTIFICATIONS` and `BIOME_RECONNECTS` in `tests/conftest.py` accept these messages; `EPIPE` only when
+  Biome's log shows a server started since.
 
 ## E6. eeyore.yapf 2026.1.108140646 fails on Python 3.15
 
