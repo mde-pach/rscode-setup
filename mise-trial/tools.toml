@@ -18,5 +18,5 @@ just = "1.60.0"
 direnv = "2.38.2"
 pi = "1.11.0"
 "github:quarylabs/sqruff" = "0.45.0"
-"github:reteps/dockerfmt" = "1.0.0"
+"github:reteps/dockerfmt" = { version = "1.0.0", os = ["linux", "macos"] }  # no Windows build
 "github:taiki-e/cargo-llvm-cov" = "0.9.4"

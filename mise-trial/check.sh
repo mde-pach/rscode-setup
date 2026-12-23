@@ -17,6 +17,7 @@ run() { # name, command...
   local name=$1; shift
   a=$(mise exec -- "$@" 2>&1 < /dev/null) && ra=ok || ra="exit $?"
   b=$(PATH="$bare" "$@" 2>&1 < /dev/null) && rb=ok || rb="exit $?"
+  [ "$rb" = ok ] || rb="$rb ($(echo "$b" | tail -2 | tr "\n" " " | cut -c1-160))"
   where=$(PATH="$bare" command -v "$1"); case "$where" in "$shims"/*) ;; *) rb="$rb, not mise's: ${where:-nowhere}";; esac
   echo "$name | mise: $ra | bare PATH: $rb | $(echo "$a" | grep -E '[0-9]\.[0-9]|[0-9]{4}' | head -1 | cut -c1-90)"
 }
