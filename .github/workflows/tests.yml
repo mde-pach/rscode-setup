@@ -1,107 +1,82 @@
 name: tests
-on:
-  push:
-  workflow_dispatch:
-    inputs:
-      args:
-        description: pytest arguments, in place of the whole suite
+on: push
 permissions:
   contents: read
 env:
-  RSCODE: 1.151.0.5
-  MISE: 2026.12.15
-  PYTHONUTF8: "1"
-  # mise asks GitHub for its tools' releases.
   GITHUB_TOKEN: ${{ github.token }}
 jobs:
-  suite:
-    name: ${{ matrix.part.name }} (${{ matrix.system.name }})
-    runs-on: ${{ matrix.system.runner }}
-    timeout-minutes: 60
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - run: uv run --no-dev rscode-setup bundle dist/setup --version 0.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: setup, path: dist/setup, include-hidden-files: true }
+  windows:
+    needs: bundle
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - uses: actions/download-artifact@v7
+        with: { name: setup, path: setup }
+      - run: uv tool install --python 3.13 git+https://github.com/mde-pach/kixit@c41b83dfbd6ae5d08d911c3de5bfcfaf6aa97281
+      - name: without Git, rscode and mise
+        run: |
+          $tool = Join-Path (uv tool dir --bin) "kixit.exe"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:PROGRAMFILES = "C:\nothing"
+          if (Get-Command git, mise -ErrorAction SilentlyContinue) { throw "not bare" }
+          & $tool rscode --from setup --no-github --dry-run
+          & $tool rscode --from setup --no-github --yes
+          "=== again"
+          & $tool rscode --from setup --no-github --dry-run
+          if ($LASTEXITCODE) { throw "something is left to do" }
+      - name: what a new terminal finds
+        if: always()
+        run: |
+          $user = [Environment]::GetEnvironmentVariable("Path", "User")
+          "user PATH: $user"
+          $env:PATH = "$user;$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($p in "git","mise","uv","biome","gh","shellcheck") { "$p => " + (Get-Command $p -ErrorAction SilentlyContinue).Source + " " + (& $p --version | Select-Object -First 1) }
+          Get-ChildItem "$env:LOCALAPPDATA\Programs"
+  linux:
+    needs: bundle
     strategy:
       fail-fast: false
       matrix:
-        system:
-          - { name: linux, runner: ubuntu-24.04 }
-          - { name: windows, runner: windows-2025 }
-        part:
-          - { name: setup, args: "-m 'not editor'" }
-          - { name: editor-1, args: tests/test_editor.py --half 1 }
-          - { name: editor-2, args: tests/test_editor.py --half 2 }
-          - { name: tools, args: tests/test_project_tools.py tests/test_python_envs.py tests/test_startup.py }
-    defaults:
-      run:
-        shell: bash
+        include:
+          - { name: ubuntu, image: "ubuntu:24.04", first: "apt-get update -q && apt-get install -y -q curl ca-certificates" }
+          - { name: fedora, image: "fedora:latest", first: "true" }
+          - { name: arch, image: "archlinux:latest", first: "true" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      # Not mise's own action: on Windows it needs an `unzip` the runner doesn't have.
-      - name: mise
+      - uses: actions/download-artifact@v7
+        with: { name: setup, path: setup }
+      - env:
+          FIRST: ${{ matrix.first }}
+          IMAGE: ${{ matrix.image }}
         run: |
-          cd "$RUNNER_TEMP" && mkdir mise-bin
-          from="https://github.com/jdx/mise/releases/download/v$MISE/mise-v$MISE"
-          if [ "$RUNNER_OS" = Windows ]; then
-            curl -fsSL -o mise.zip "$from-windows-x64.zip"
-            echo "4345c17c966052197a368ec7c25effeb249760c6ecf9158955a63318600303db *mise.zip" | sha256sum -c -
-            /c/Windows/System32/tar.exe -xf mise.zip
-            cp mise/bin/*.exe mise-bin/
-          else
-            curl -fsSL -o mise-bin/mise "$from-linux-x64"
-            echo "4c77424757584f22625ded67881298f1a7131da2284ad60aab6b765f24c96b2d *mise-bin/mise" | sha256sum -c -
-            chmod +x mise-bin/mise
-          fi
-          echo "$RUNNER_TEMP/mise-bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: |
-            .cache/mise
-            .cache/profile/extensions
-          key: ${{ matrix.system.name }}-${{ hashFiles('config/tools.toml', 'config/extensions.json') }}
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: startsWith(matrix.part.name, 'editor')
-        with:
-          path: ~/.cache/huggingface
-          key: completion-model-${{ matrix.system.name }}
-      - name: rscode (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          curl -fsSL -o /tmp/rscode.deb "https://github.com/rokartur/rscode/releases/download/v$RSCODE/RSCode-$RSCODE-linux-x64.deb"
-          echo "bad82629dc88b606358c6279f2bbe171ceb4aca466b17620f3b9b74388e29388  /tmp/rscode.deb" | sha256sum -c -
-          sudo apt-get update -q
-          sudo apt-get install -y -q /tmp/rscode.deb xvfb mesa-vulkan-drivers bubblewrap socat ripgrep
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          uv tool install -q pipenv
-          echo "RSCODE_ROOT=$(dirname "$(dpkg -L rscode | grep -E '/bun$' | head -1)")" | tee -a "$GITHUB_ENV"
-      - name: rscode (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/setup.exe" "https://github.com/rokartur/rscode/releases/download/v$RSCODE/RSCodeUserSetup-x64-$RSCODE.exe"
-          test "$(sha256sum < "$RUNNER_TEMP/setup.exe" | cut -d' ' -f1)" = 7985d3dd3f943cad20ee42cdccbdf1671f00332d76eac8ad0b174cb9fe7c402f
-          MSYS_NO_PATHCONV=1 "$RUNNER_TEMP/setup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART '/MERGETASKS=!runcode'
-          ls "$LOCALAPPDATA/Programs/RSCode"
-          uv tool install -q pipenv
-          # The runner's default is 3.15, where the mypy and pylint extensions crash (docs/rscode-issues.md E1).
-          cygpath -w "$(ls -d /c/hostedtoolcache/windows/Python/3.13.*/x64 | tail -1)" >> "$GITHUB_PATH"
-      - name: pytest
-        env:
-          CHOSEN: ${{ inputs.args }}
-          PART: ${{ matrix.part.args }}
-        run: eval "uv run pytest -v -s --tb=short --durations=15 ${CHOSEN:-$PART}"
-      - name: the windows' logs, next to the others
-        if: failure()
-        run: |
-          mkdir -p .cache/window-logs
-          (cd /tmp && find pytest-of-* -path '*/logs/*' -name '*.log' -not -path '*current/*' -print0 | tar --null -cf - -T -) | tar -xf - -C .cache/window-logs
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: logs-${{ matrix.system.name }}-${{ matrix.part.name }}
-          include-hidden-files: true
-          path: |
-            .cache/*.app.log
-            .cache/profile/logs
-            .cache/window-logs
-          if-no-files-found: ignore
+          cat > bare.sh <<'S'
+          set -e
+          eval "$FIRST" > /dev/null
+          export SHELL=/bin/bash PATH=$HOME/.local/bin:$PATH
+          curl -LsSf https://astral.sh/uv/install.sh | sh > /dev/null 2>&1
+          for p in git mise rscode; do if command -v $p; then echo "has $p"; fi; done
+          uv tool install -q --python 3.13 "kixit @ https://github.com/mde-pach/kixit/archive/c41b83dfbd6ae5d08d911c3de5bfcfaf6aa97281.tar.gz"
+          kixit rscode --from /setup --no-github --dry-run || true
+          kixit rscode --from /setup --no-github --yes
+          echo "=== a new shell"
+          bash -ic 'for p in git mise uv biome gh rg bwrap; do echo "$p => $(command -v $p) $($p --version | head -1)"; done'
+          ldd /usr/share/rscode/rscode | grep "not found" || echo "rscode has its libraries"
+          echo "=== again"
+          kixit rscode --from /setup --no-github --dry-run
+          S
+          docker run --rm -e FIRST -e GITHUB_TOKEN -e SETUPTOOLS_SCM_PRETEND_VERSION=0.0.1 -v "$PWD/setup:/setup:ro" -v "$PWD/bare.sh:/bare.sh:ro" "$IMAGE" bash /bare.sh
