@@ -414,3 +414,18 @@ Lines are those of the audited source (rscode 39bfa20, VS Code 1.151.0). The fix
   closed meanwhile is gone: `undefined is not an object (evaluating 'this.panel.title')`.
 - **Effect:** a line in the log. The query's results are right.
 - **Setup:** nothing to do.
+
+## E15. ms-python.python 2026.14.0 may say PowerShell can't activate the environment as a project opens (Windows)
+
+- **Cause:** for each new terminal, it looks for the environment's activation script for PowerShell, then, having found
+  none, for Command Prompt's. When it selects the project's environment between the two, only the second look finds one,
+  and it says PowerShell isn't supported. Read in its code and in the times of its log, not reproduced on purpose.
+- **Effect:** a wrong message, and that terminal starts without the environment. Later terminals get it, by its code.
+- **Setup:** nothing to do. Seen in 3 of 8 runs on GitHub's Windows, with a terminal opened right as the project loads.
+
+## E16. ms-python.python 2026.14.0 logs an error on a Pipenv project
+
+- **Cause:** Pipenv (2026.19.0 does) writes a *file* named `.venv` with the environment's path in it. The extension lists
+  it as a folder: `readdir() failed for ".../.venv" (Error: ENOTDIR: not a directory`.
+- **Effect:** a line in the log. It asks Pipenv too, and selects the right environment.
+- **Setup:** nothing to do.

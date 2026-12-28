@@ -58,7 +58,14 @@ def setup(folder: Path, *command: str) -> None:
     if WINDOWS and command[:2] == ("bun", "install"):
         # Bun links the packages to its cache, and Node takes the cache's path for theirs: no other package is found.
         command = (*command, "--backend=copyfile")
-    subprocess.run(program(command), cwd=folder, env=user_env(), check=True, capture_output=True)
+    # npm's packages may download more as they install (sqlite3, from GitHub), which it doesn't try again.
+    tries = 3 if command[:2] == ("npm", "install") else 1
+    for left in reversed(range(tries)):
+        done = subprocess.run(program(command), cwd=folder, env=user_env(), capture_output=True, text=True, check=False)
+        if done.returncode == 0:
+            return
+        print(f"{' '.join(command)}: exit code {done.returncode}, {left} tries left\n{done.stdout}{done.stderr}")
+    done.check_returncode()
 
 
 def report(folder: Path, written: str, *command: str) -> None:

@@ -450,6 +450,8 @@ KNOWN_NOTIFICATIONS = (
     ("biomejs.biome", "Pending response rejected since connection got disposed"),
     ("biomejs.biome", "EPIPE: broken pipe, write"),
     ("biomejs.biome", "biome client: couldn't create connection to server."),
+    # E15: a terminal opened as the Python extension selects the project's environment (Windows).
+    ("ms-python.python", "Activation of the selected Python environment is not supported in PowerShell"),
     # E13: ty restarted, and its previous server ended late. Were the new one the one that broke, its log would fail the
     # test (unexpected_errors).
     ("astral-sh.ty", TOO_LATE),
@@ -459,7 +461,7 @@ KNOWN_NOTIFICATIONS = (
 BIOME_RECONNECTS = ("Server initialization failed.", "biome client: couldn't create connection to server.")
 
 
-CARGO = ("Compiling", "Finished")
+CARGO = ("Compiling", "Finished", "Blocking")
 INTERRUPTED = "Canceled (FileSystemError): Canceled"
 
 
@@ -490,6 +492,8 @@ def _harmless(log: str, before: str, message: str, following: str) -> bool:
         or (biome and message == "Failed to start the session: Error: EPIPE: broken pipe, write")
         or (message.startswith("Activating extension biomejs.biome failed") and following.endswith("startFailed"))
         or (message.endswith("current state is: startFailed") and "Activating extension biomejs.biome" in before)
+        # docs/rscode-issues.md E16: Pipenv's .venv is a file, which the Python extension lists as a folder.
+        or ("ms-python.python" in log and "readdir() failed" in message and "ENOTDIR" in message and ".venv" in message)
         # The Python extension gave up on a Python that GitHub's Windows machines come with: too slow to answer.
         or ("Command failed" in message and "hostedtoolcache" in message and "get_output_via_markers.py" in message)
         # What the same extension calls the Python of GitHub's Windows machines.

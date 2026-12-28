@@ -73,7 +73,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q /tmp/rscode.deb xvfb mesa-vulkan-drivers bubblewrap socat ripgrep
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          uv tool install -q pipenv
+          uv tool install -q pipenv==2026.19.0
           echo "RSCODE_ROOT=$(dirname "$(dpkg -L rscode | grep -E '/bun$' | head -1)")" | tee -a "$GITHUB_ENV"
       - name: rscode (Windows)
         if: runner.os == 'Windows'
@@ -82,7 +82,7 @@ jobs:
           test "$(sha256sum < "$RUNNER_TEMP/setup.exe" | cut -d' ' -f1)" = 7985d3dd3f943cad20ee42cdccbdf1671f00332d76eac8ad0b174cb9fe7c402f
           MSYS_NO_PATHCONV=1 "$RUNNER_TEMP/setup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART '/MERGETASKS=!runcode'
           ls "$LOCALAPPDATA/Programs/RSCode"
-          uv tool install -q pipenv
+          uv tool install -q pipenv==2026.19.0
           # The runner's default is 3.15, where the mypy and pylint extensions crash (docs/rscode-issues.md E1).
           cygpath -w "$(ls -d /c/hostedtoolcache/windows/Python/3.13.*/x64 | tail -1)" >> "$GITHUB_PATH"
           # Each takes up to 15 s to start the first time, and the Python extension starts them all.
