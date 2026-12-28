@@ -2,6 +2,7 @@
 name = "rscode-setup"
 version = "0.1.0"
 description = "Reproducible rscode user setup: pinned extensions, tools and user settings, tested in the editor."
+license = "MIT"
 requires-python = ">=3.14"
 dependencies = ["kixit"]
 
